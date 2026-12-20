@@ -15,3 +15,5 @@ Owner: the **Principal Engineer** agent drafts; the **human** approves (gate G2)
 | [0004](0004-bash-for-hooks-and-gate-scripts.md) | Bash for hooks and gate scripts | Accepted |
 | [0005](0005-in-memory-persistence-initially.md) | In-memory persistence initially | Accepted |
 | [0006](0006-branching-and-merge-strategy.md) | Branching and merge strategy | Accepted |
+| [0007](0007-hook-based-enforcement-of-agent-boundaries.md) | Hook-based enforcement of agent boundaries | Proposed |
+| [0008](0008-node-json-helper-for-hooks.md) | Node.js JSON helper for hook scripts | Proposed |

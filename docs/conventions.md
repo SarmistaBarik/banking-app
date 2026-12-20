@@ -25,7 +25,8 @@ com.banking.app
 - Immutability by default: `final` fields, no setters on domain objects unless justified.
 - Constructor injection only (no field `@Autowired`).
 - No `null` returns from public methods; use `Optional` for "may be absent" lookups.
-- Formatting: enforced by a Maven formatter plugin from Phase 5 (chosen in the skeleton design).
+- Formatting: Spotless + google-java-format, applied by the `format-java` hook and checked at G3 (configured in Phase 5).
+  On the JDK 25 toolchain, pin google-java-format **≥ 1.28.0** and set Spotless `<lineEndings>UNIX</lineEndings>`.
 
 ## 3. Money
 
@@ -52,7 +53,9 @@ com.banking.app
 - Test names describe behaviour: `shouldRejectWithdrawal_whenAmountExceedsBalance()`.
 - Every acceptance criterion in a story has **at least one** acceptance test that references its ID
   (e.g. `@DisplayName("AC-2: ...")`).
-- Coverage gate (G4): **≥ 80 % line coverage** via JaCoCo (initial value, tuned in Phase 3).
+- Coverage gate (G4): **≥ 80 % line coverage**, computed by the gate from JaCoCo `jacoco.csv` (threshold in `scripts/gates/gates.conf`).
+- **Acceptance test classes must be named `*AcceptanceTest`** (or match the Surefire/Failsafe includes the design configures).
+  Surefire silently skips classes like `*AT`, and G4 fails if no acceptance test actually ran.
 - Concurrency-sensitive code (balance updates) needs a concurrent test.
 
 ## 6. Commits

@@ -129,6 +129,8 @@ a `SessionStart` hook injects current state; everything important lives in files
 
 ## 7. Claude Code mechanisms
 
+Implemented in Phase 3; details, policy tables and test instructions in [harness.md](harness.md).
+
 | Mechanism | Use |
 |---|---|
 | Hooks | `PreToolUse` path guards per stage, block force-push / direct push to `master` / secrets; `PostToolUse` Java formatting; `SubagentStop` logging; `SessionStart` state injection |

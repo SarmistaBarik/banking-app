@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Harness test suite for the Claude Code hooks: feeds realistic hook payloads to each hook script
+# and asserts the decision (allow / deny / ask). Needs node (as the hooks do).
+# Usage: bash scripts/tests/test-hooks.sh        Exit 0 = all pass.
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+H="$ROOT/.claude/hooks"
+WROOT="$(cygpath -w "$ROOT" 2>/dev/null || echo "$ROOT")"     # Windows form, as Claude Code sends it
+export CLAUDE_PROJECT_DIR="$WROOT"
+TMP="$(mktemp -d)"; export HARNESS_LOG_DIR="$TMP/logs"          # never pollute the real logs/
+trap 'rm -rf "$TMP"' EXIT
+PASS=0; FAIL=0
+
+wp() { local r="${1//\//\\}"; printf '%s\\%s' "$WROOT" "$r"; }   # repo-relative -> Windows absolute
+
+# pj <agent|-> <tool> <key> <value> [cwd] [event]  -> hook payload JSON
+pj() {
+  node -e '
+    const [agent, tool, key, value, cwd, event] = process.argv.slice(1);
+    const o = { session_id: "test", hook_event_name: event || "PreToolUse", cwd: cwd || process.env.CLAUDE_PROJECT_DIR,
+                tool_name: tool, tool_input: {} };
+    if (agent !== "-") o.agent_type = agent;
+    o.tool_input[key] = value;
+    process.stdout.write(JSON.stringify(o));' "$@"
+}
+
+# expect <allow|deny|ask> <hook> <description> <payload>
+expect() {
+  local want=$1 hook=$2 desc=$3 json=$4 out rc got reason
+  out="$(printf '%s' "$json" | bash "$H/$hook.sh" 2>"$TMP/err")"; rc=$?
+  if (( rc == 2 )); then got=deny; reason="$(head -1 "$TMP/err")"
+  elif [[ $out == *'"permissionDecision":"ask"'* ]]; then got=ask; reason="$(printf '%s' "$out" | sed -E 's/.*"permissionDecisionReason":"([^"]*)".*/\1/')"
+  elif (( rc == 0 )); then got=allow; reason=""
+  else got="error(rc=$rc)"; reason="$(head -1 "$TMP/err")"; fi
+  if [[ $got == "$want" ]]; then PASS=$((PASS+1)); printf '  [PASS] %-5s %s\n' "$got" "$desc"
+  else FAIL=$((FAIL+1)); printf '  [FAIL] expected %s, got %s: %s\n' "$want" "$got" "$desc"; fi
+  [[ -n $reason && ${VERBOSE:-1} == 1 ]] && printf '         -> %s\n' "${reason:0:150}"
+  return 0
+}
+
+W() { pj "$1" Write file_path "$(wp "$2")"; }   # Write payload for agent $1 on repo path $2
+
+echo "== guard-files (PreToolUse Write|Edit|MultiEdit|NotebookEdit)"
+echo "-- product-owner"
+expect allow guard-files "PO writes work/FEAT-001-x/story.md"          "$(W product-owner work/FEAT-001-x/story.md)"
+expect allow guard-files "PO writes docs/requirements/glossary.md"     "$(W product-owner docs/requirements/glossary.md)"
+expect deny  guard-files "PO writes design.md (architecture)"          "$(W product-owner work/FEAT-001-x/design.md)"
+expect deny  guard-files "PO writes docs/adr/0009-x.md"                "$(W product-owner docs/adr/0009-x.md)"
+echo "-- principal-engineer"
+expect allow guard-files "PE writes work/FEAT-001-x/design.md"         "$(W principal-engineer work/FEAT-001-x/design.md)"
+expect allow guard-files "PE writes docs/adr/0009-x.md"                "$(W principal-engineer docs/adr/0009-x.md)"
+expect deny  guard-files "PE writes production code"                   "$(W principal-engineer src/main/java/com/banking/app/X.java)"
+expect deny  guard-files "PE writes pom.xml"                           "$(W principal-engineer pom.xml)"
+echo "-- software-engineer"
+expect allow guard-files "SE writes src/main/.../Account.java"         "$(W software-engineer src/main/java/com/banking/app/domain/Account.java)"
+expect allow guard-files "SE writes unit test"                         "$(W software-engineer src/test/java/com/banking/app/domain/AccountTest.java)"
+expect allow guard-files "SE writes pom.xml"                           "$(W software-engineer pom.xml)"
+expect deny  guard-files "SE writes acceptance test (QA-owned)"        "$(W software-engineer src/test/java/com/banking/app/acceptance/DepositAT.java)"
+expect deny  guard-files "SE writes requirements (story.md)"           "$(W software-engineer work/FEAT-001-x/story.md)"
+expect deny  guard-files "SE writes docs/requirements/rules.md"        "$(W software-engineer docs/requirements/rules.md)"
+expect deny  guard-files "SE writes architecture doc"                  "$(W software-engineer docs/architecture/agentic-architecture.md)"
+expect deny  guard-files "SE writes ADR"                               "$(W software-engineer docs/adr/0005-in-memory-persistence-initially.md)"
+expect deny  guard-files "SE writes design.md"                         "$(W software-engineer work/FEAT-001-x/design.md)"
+echo "-- qa-engineer"
+expect allow guard-files "QA writes acceptance test"                   "$(W qa-engineer src/test/java/com/banking/app/acceptance/DepositAT.java)"
+expect allow guard-files "QA writes qa-report.md"                      "$(W qa-engineer work/FEAT-001-x/qa-report.md)"
+expect deny  guard-files "QA writes production code"                   "$(W qa-engineer src/main/java/com/banking/app/domain/Account.java)"
+expect deny  guard-files "QA writes SE unit test"                      "$(W qa-engineer src/test/java/com/banking/app/domain/AccountTest.java)"
+echo "-- code-reviewer"
+expect allow guard-files "CR writes its review.md"                     "$(W code-reviewer work/FEAT-001-x/review.md)"
+expect deny  guard-files "CR writes production code"                   "$(W code-reviewer src/main/java/com/banking/app/domain/Account.java)"
+expect deny  guard-files "CR writes a test"                            "$(W code-reviewer src/test/java/com/banking/app/domain/AccountTest.java)"
+expect deny  guard-files "CR writes security.md (other reviewer)"      "$(W code-reviewer work/FEAT-001-x/security.md)"
+echo "-- security-reviewer"
+expect allow guard-files "SR writes its security.md"                   "$(W security-reviewer work/FEAT-001-x/security.md)"
+expect deny  guard-files "SR writes production code"                   "$(W security-reviewer src/main/java/com/banking/app/api/Ctl.java)"
+expect deny  guard-files "SR writes acceptance test"                   "$(W security-reviewer src/test/java/com/banking/app/acceptance/X.java)"
+expect deny  guard-files "SR writes pom.xml"                           "$(W security-reviewer pom.xml)"
+echo "-- protected harness files (any role agent)"
+expect deny  guard-files "SE writes CLAUDE.md"                         "$(W software-engineer CLAUDE.md)"
+expect deny  guard-files "PE writes .claude/agents/code-reviewer.md"   "$(W principal-engineer .claude/agents/code-reviewer.md)"
+expect deny  guard-files "QA writes .claude/hooks/guard-files.sh"      "$(W qa-engineer .claude/hooks/guard-files.sh)"
+expect deny  guard-files "SE writes .claude/settings.json"             "$(W software-engineer .claude/settings.json)"
+expect deny  guard-files "SE writes scripts/gates/gates.conf"          "$(W software-engineer scripts/gates/gates.conf)"
+echo "-- main session (orchestrator / human): ask for protected, allow the rest"
+expect ask   guard-files "main writes CLAUDE.md"                       "$(W - CLAUDE.md)"
+expect ask   guard-files "main writes .claude/settings.json"           "$(W - .claude/settings.json)"
+expect allow guard-files "main writes logs/execution-log.md"           "$(W - logs/execution-log.md)"
+expect allow guard-files "main writes work/FEAT-001-x/state.json"      "$(W - work/FEAT-001-x/state.json)"
+expect allow guard-files "main writes outside repo (user memory)"      "$(pj - Write file_path 'C:\Users\someone\.claude\memory\x.md')"
+expect deny  guard-files "main writes .git/config"                     "$(W - .git/config)"
+echo "-- unknown / built-in agents (agent substitution)"
+expect deny  guard-files "general-purpose writes src/main"             "$(W general-purpose src/main/java/com/banking/app/X.java)"
+expect allow guard-files "statusline-setup writes user settings (outside repo)" "$(pj statusline-setup Write file_path 'C:\Users\someone\.claude\settings.json')"
+echo "-- path normalisation and fail-closed"
+expect allow guard-files "SE upper-case/backslash path SRC\\MAIN"      "$(pj software-engineer Write file_path "$(wp SRC/MAIN/java/A.java)")"
+expect deny  guard-files "CR mixed-case Src\\Main path"                "$(pj code-reviewer Write file_path "$(wp Src/Main/java/A.java)")"
+expect allow guard-files "SE relative path (resolved against cwd)"     "$(pj software-engineer Write file_path 'src/main/java/A.java')"
+expect allow guard-files "SE Git-Bash style /d/... path"               "$(pj software-engineer Write file_path "$(cygpath -u "$WROOT" 2>/dev/null || echo "$ROOT")/src/main/A.java")"
+expect deny  guard-files "SE traversal src/main/../../CLAUDE.md"       "$(W software-engineer src/main/../../CLAUDE.md)"
+expect deny  guard-files "SE writes outside project"                   "$(pj software-engineer Write file_path 'C:\Temp\evil.java')"
+expect deny  guard-files "SE Edit tool on ADR (Edit = Write)"          "$(pj software-engineer Edit file_path "$(wp docs/adr/0003-use-maven-as-build-tool.md)")"
+expect deny  guard-files "SE NotebookEdit on docs (notebook_path)"     "$(pj software-engineer NotebookEdit notebook_path "$(wp docs/x.ipynb)")"
+expect deny  guard-files "payload without file_path"                   "$(pj software-engineer Write content 'x')"
+expect deny  guard-files "invalid JSON payload"                        'this is { not json'
+# fail-closed on internal errors: the env var must reach the hook process itself
+out="$(W software-engineer src/main/A.java | HARNESS_SIMULATE_CRASH=1 bash "$H/guard-files.sh" 2>&1)"; rc=$?
+if (( rc == 2 )); then PASS=$((PASS+1)); echo "  [PASS] deny  crash inside guard is converted to a block (exit 2), not exit 1"; echo "         -> $out"
+else FAIL=$((FAIL+1)); echo "  [FAIL] crashing guard returned $rc (would fail OPEN)"; fi
+for g in guard-files guard-shell; do   # guard copied without its library must still block
+  mkdir -p "$TMP/nolib"; cp "$H/$g.sh" "$TMP/nolib/"
+  out="$(W software-engineer src/main/A.java | bash "$TMP/nolib/$g.sh" 2>&1)"; rc=$?
+  if (( rc == 2 )); then PASS=$((PASS+1)); echo "  [PASS] deny  $g with missing hook library blocks"; echo "         -> $out"
+  else FAIL=$((FAIL+1)); echo "  [FAIL] $g with missing library returned $rc (would fail OPEN)"; fi
+done
+
+echo
+echo "== guard-shell (PreToolUse Bash|PowerShell)"
+B() { pj "$1" "${3:-Bash}" command "$2" "${4:-}"; }
+echo "-- git push protection (everyone)"
+expect allow guard-shell "main: git push origin feature/FEAT-001-x"     "$(B - 'git push origin feature/FEAT-001-x')"
+expect allow guard-shell "main: git push -u origin feature/x"           "$(B - 'git push -u origin feature/x')"
+expect deny  guard-shell "main: git push --force origin feature/x"      "$(B - 'git push --force origin feature/x')"
+expect deny  guard-shell "main: git push -f"                            "$(B - 'git push -f')"
+expect deny  guard-shell "main: git push -uf origin feature/x"          "$(B - 'git push -uf origin feature/x')"
+expect deny  guard-shell "main: git push --force-with-lease"            "$(B - 'git push --force-with-lease origin feature/x')"
+expect deny  guard-shell "main: git push origin +feature/x"             "$(B - 'git push origin +feature/x')"
+expect deny  guard-shell "main: git push origin master"                 "$(B - 'git push origin master')"
+expect deny  guard-shell "main: git push origin HEAD:master"            "$(B - 'git push origin HEAD:master')"
+expect deny  guard-shell "main: git push origin feat:refs/heads/master" "$(B - 'git push origin feat:refs/heads/master')"
+expect deny  guard-shell "main: git push --mirror"                      "$(B - 'git push --mirror origin')"
+expect deny  guard-shell "main: git -C . push origin master"            "$(B - 'git -C . push origin master')"
+expect deny  guard-shell "main: git push (implicit) while on master"    "$(B - 'git push')"
+expect deny  guard-shell "main: chained: git add -A && git push origin master" "$(B - 'git add -A && git push origin master')"
+expect deny  guard-shell "main: PowerShell tool: git push -f"           "$(B - 'git push -f origin feature/x' PowerShell)"
+FB="$TMP/featrepo"; git init -q -b feature/demo "$FB"   # unborn branch: symbolic-ref still resolves it
+expect allow guard-shell "main: git push (implicit) on a feature branch" "$(B - 'git push origin' Bash "$(cygpath -w "$FB" 2>/dev/null || echo "$FB")")"
+expect allow guard-shell "main: commit message mentioning push to master" "$(B - 'git commit -m "docs: block push to master"')"
+echo "-- role agents: single allowlisted commands"
+expect allow guard-shell "SE: ./mvnw -B test"                           "$(B software-engineer './mvnw -B test')"
+expect allow guard-shell "SE: mvn -q verify"                            "$(B software-engineer 'mvn -q verify')"
+expect allow guard-shell "SE: bash scripts/gates/g3-build.sh"           "$(B software-engineer 'bash scripts/gates/g3-build.sh')"
+expect allow guard-shell "SE: git diff --stat"                          "$(B software-engineer 'git diff --stat')"
+expect allow guard-shell "QA: ./mvnw verify"                            "$(B qa-engineer './mvnw verify')"
+expect deny  guard-shell "SE: git commit -m x"                          "$(B software-engineer 'git commit -m x')"
+expect deny  guard-shell "SE: echo x > docs/adr/0001.md"                "$(B software-engineer 'echo x > docs/adr/0001.md')"
+expect deny  guard-shell "SE: sed -i s/a/b/ CLAUDE.md"                  "$(B software-engineer 'sed -i s/a/b/ CLAUDE.md')"
+expect deny  guard-shell "SE: ./mvnw test && rm -rf docs"               "$(B software-engineer './mvnw test && rm -rf docs')"
+expect deny  guard-shell "SE: mvn exec:java (arbitrary code)"           "$(B software-engineer 'mvn exec:java -Dexec.mainClass=X')"
+expect deny  guard-shell "SE: git diff --output=CLAUDE.md"              "$(B software-engineer 'git diff --output=CLAUDE.md')"
+expect deny  guard-shell "SE: \$(...) substitution"                     "$(B software-engineer 'mvn $(cat x)')"
+expect deny  guard-shell "QA: cp Fix.java src/main/"                    "$(B qa-engineer 'cp Fix.java src/main/java/Fix.java')"
+expect deny  guard-shell "CR: git status (reviewers have no shell)"     "$(B code-reviewer 'git status')"
+expect deny  guard-shell "SR: mvn verify (reviewers have no shell)"     "$(B security-reviewer 'mvn verify')"
+expect deny  guard-shell "SE: PowerShell tool"                          "$(B software-engineer 'Get-ChildItem' PowerShell)"
+expect deny  guard-shell "SE: git push (agents never push)"             "$(B software-engineer 'git push origin feature/x')"
+echo "-- built-in agents: read-only commands"
+expect allow guard-shell "Explore: git log --oneline"                   "$(B Explore 'git log --oneline -5')"
+expect deny  guard-shell "general-purpose: rm -rf src"                  "$(B general-purpose 'rm -rf src')"
+echo "-- main session: protected-file heuristic"
+expect ask   guard-shell "main: sed -i s/x/y/ CLAUDE.md"                "$(B - 'sed -i s/x/y/ CLAUDE.md')"
+expect ask   guard-shell "main: echo {} > .claude/settings.json"        "$(B - 'echo {} > .claude/settings.json')"
+expect ask   guard-shell "main: rm .claude/agents/qa-engineer.md"       "$(B - 'rm .claude/agents/qa-engineer.md')"
+expect allow guard-shell "main: cat CLAUDE.md"                          "$(B - 'cat CLAUDE.md')"
+expect allow guard-shell "main: git add .claude/ && git status"         "$(B - 'git add .claude/ && git status')"
+expect allow guard-shell "main: ./mvnw verify"                          "$(B - './mvnw verify')"
+expect deny  guard-shell "empty command"                                "$(B software-engineer '   ')"
+
+echo
+echo "== log-agent (SubagentStop / Stop)"
+S() { node -e '
+  const [agent, msg, active] = process.argv.slice(1);
+  const o = { session_id: "test", hook_event_name: "SubagentStop", cwd: process.env.CLAUDE_PROJECT_DIR,
+              agent_id: "a1", last_assistant_message: msg, stop_hook_active: active === "true" };
+  if (agent !== "-") o.agent_type = agent;
+  process.stdout.write(JSON.stringify(o));' "$@"; }
+expect allow log-agent "SE finishes with return block -> logged"   "$(S software-engineer $'Done.\n```\nSTATUS: DONE\nSUMMARY: x\n```' false)"
+expect allow log-agent "CR finishes with VERDICT -> logged"        "$(S code-reviewer $'```\nVERDICT: CHANGES REQUESTED\n```' false)"
+expect deny  log-agent "PO finishes WITHOUT return block -> sent back" "$(S product-owner 'I wrote the story.' false)"
+expect allow log-agent "...second stop (stop_hook_active) -> no loop"  "$(S product-owner 'I wrote the story.' true)"
+expect allow log-agent "Explore (not a role agent) -> no contract"     "$(S Explore 'found it' false)"
+expect allow log-agent "main session Stop -> nothing to do"            "$(S - 'bye' false)"
+n="$(wc -l < "$HARNESS_LOG_DIR/agent-runs.jsonl" 2>/dev/null || echo 0)"
+if (( n == 5 )) && grep -q '"status":"CHANGES REQUESTED"' "$HARNESS_LOG_DIR/agent-runs.jsonl"; then
+  PASS=$((PASS+1)); echo "  [PASS] agent-runs.jsonl has 5 entries with parsed statuses"; sed 's/^/         /' "$HARNESS_LOG_DIR/agent-runs.jsonl" | cut -c1-150
+else FAIL=$((FAIL+1)); echo "  [FAIL] agent-runs.jsonl has $n entries (want 5)"; fi
+if [[ -s $HARNESS_LOG_DIR/guard-decisions.jsonl ]]; then PASS=$((PASS+1)); echo "  [PASS] guard-decisions.jsonl recorded $(wc -l < "$HARNESS_LOG_DIR/guard-decisions.jsonl") deny/ask decisions"
+else FAIL=$((FAIL+1)); echo "  [FAIL] guard-decisions.jsonl empty"; fi
+
+echo
+echo "== inject-state (SessionStart)"
+P="$TMP/proj"; mkdir -p "$P/work/FEAT-999-demo" "$P/scripts" "$P/.claude"
+cp "$ROOT/CLAUDE.md" "$P/"; cp -r "$ROOT/scripts/gates" "$P/scripts/"; cp -r "$ROOT/.claude/agents" "$P/.claude/"
+echo '{"feature":"FEAT-999","stage":"design","loop":1}' > "$P/work/FEAT-999-demo/state.json"
+git -C "$P" init -q 2>/dev/null
+SS() { node -e 'const o={session_id:"t",hook_event_name:"SessionStart",source:"startup",cwd:process.argv[2]}; if (process.argv[1] !== "-") o.agent_type=process.argv[1]; process.stdout.write(JSON.stringify(o))' "$1" "$2"; }
+out="$(SS - "$P" | CLAUDE_PROJECT_DIR="$P" bash "$H/inject-state.sh")"
+if [[ $out == *"Harness context"* && $out == *"FEAT-999: stage=design, fix loop=1/3"* && $out == *"OK (6/6 valid)"* ]]; then
+  PASS=$((PASS+1)); echo "  [PASS] main session gets phase, git, work items, agent health:"; printf '%s\n' "$out" | sed 's/^/         /'
+else FAIL=$((FAIL+1)); echo "  [FAIL] unexpected output:"; printf '%s\n' "$out"; fi
+sed -i '1s/^---$/****---/' "$P/.claude/agents/qa-engineer.md"
+out="$(SS - "$P" | CLAUDE_PROJECT_DIR="$P" bash "$H/inject-state.sh")"
+if [[ $out == *"PROBLEMS"*"qa-engineer"* ]]; then PASS=$((PASS+1)); echo "  [PASS] corrupted agent header is surfaced at session start:"; printf '%s\n' "$out" | grep -A2 PROBLEMS | sed 's/^/         /'
+else FAIL=$((FAIL+1)); echo "  [FAIL] corrupted agent not reported"; printf '%s\n' "$out"; fi
+out="$(SS software-engineer "$P" | CLAUDE_PROJECT_DIR="$P" bash "$H/inject-state.sh")"
+if [[ -z $out ]]; then PASS=$((PASS+1)); echo "  [PASS] role-agent session gets no injection (context comes from its brief)"
+else FAIL=$((FAIL+1)); echo "  [FAIL] role agent got injection"; fi
+
+echo
+echo "== format-java (PostToolUse Write|Edit|MultiEdit)"
+expect allow format-java "non-Java file -> no-op"                        "$(W software-engineer work/FEAT-001-x/implementation-notes.md)"
+expect allow format-java "Java file but no Spotless configured -> skipped" "$(W software-engineer src/main/java/com/banking/app/A.java)"
+echo "  (formatting with Spotless is demonstrated end-to-end by RUN_MAVEN=1 bash scripts/tests/test-gates.sh)"
+
+echo
+echo "RESULT: $PASS passed, $FAIL failed"
+(( FAIL == 0 ))

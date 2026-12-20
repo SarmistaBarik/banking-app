@@ -1,0 +1,165 @@
+# Harness Engineering: Hooks and Quality Gates
+
+> Status: Phase 3. Decisions: [ADR-0007](../adr/0007-hook-based-enforcement-of-agent-boundaries.md) (enforcement policy),
+> [ADR-0008](../adr/0008-node-json-helper-for-hooks.md) (JSON parsing). Evidence: [logs/phase-3-harness-tests.md](../../logs/phase-3-harness-tests.md).
+
+The harness is the **deterministic shell around the probabilistic agents**. Agent prompts *ask* for
+correct behaviour; the harness *enforces* it with official Claude Code mechanisms: hooks configured in
+`.claude/settings.json` and gate scripts run by the orchestrator (and later by CI).
+
+## 1. Overview
+
+| # | Hook / script | Event (matcher) | Purpose | On failure |
+|---|---|---|---|---|
+| H1 | `.claude/hooks/guard-files.sh` | `PreToolUse` (`Write\|Edit\|MultiEdit\|NotebookEdit`) | File ownership per agent; protect harness files | **deny** (exit 2) or **ask** |
+| H2 | `.claude/hooks/guard-shell.sh` | `PreToolUse` (`Bash\|PowerShell`) | No force-push or push to master; agent shell allowlist | **deny** or **ask** |
+| H3 | `.claude/hooks/format-java.sh` | `PostToolUse` (`Write\|Edit\|MultiEdit`) | Spotless-format edited `.java` files | exit 2 = feedback to Claude |
+| H4 | `.claude/hooks/log-agent.sh` | `SubagentStop`, `Stop` | Log agent runs; enforce the return-block contract | sends agent back once |
+| H5 | `.claude/hooks/inject-state.sh` | `SessionStart` | Inject phase, git, work items, agent health | never blocks |
+| G0 | `scripts/gates/lint-agents.sh` | gate / H5 | Agent-definition header validation | exit 1 |
+| G1 | `scripts/gates/g1-story.sh` | gate | Story ready for human approval | exit 1 |
+| G3 | `scripts/gates/g3-build.sh` | gate | Compile, tests, `spotless:check` | exit 1 |
+| G4 | `scripts/gates/g4-tests.sh` | gate | `mvn verify`, tests really ran, JaCoCo line ≥ 80 %, AC traceability, QA PASS | exit 1 |
+| G5 | `scripts/gates/g5-review.sh` | gate | Both reviews APPROVE and no blocker/major finding | exit 1 |
+
+## 2. How Claude Code hooks decide, and why "fail closed" needs work
+
+A hook receives a JSON payload on stdin. Fields this harness uses (verified empirically in Phase 3):
+
+| Field | Meaning |
+|---|---|
+| `agent_type` | Present when the tool call comes from a subagent (via the Agent tool) **or** from a session started with `--agent <name>`. **Absent for the main session.** |
+| `tool_name`, `tool_input.file_path` / `.notebook_path` / `.command` | What is about to happen |
+| `cwd` | Working directory (Windows form, e.g. `D:\sarmista\banking-app`) |
+| `last_assistant_message`, `stop_hook_active` | `SubagentStop`/`Stop` only |
+
+Exit codes: **0** = proceed (stdout JSON may return `permissionDecision: "ask"`); **2** = block, with stderr
+shown to Claude; **anything else = non-blocking error, and the tool call proceeds.**
+
+That last rule means a guard that crashes **fails open**. Countermeasures, all covered by tests:
+- `enable_fail_closed` installs an `EXIT` trap that converts every unexpected exit status into 2.
+- `source lib/common.sh || exit 2`: if the library is missing, the trap could never be installed.
+- Unparseable payload, missing path, missing `node`, unknown project root, `..` in a path, or a path outside the
+  project: **deny**.
+- Timeouts would also fail open, so guards are kept fast (about 0.6 s on Windows) with a generous 30 s timeout.
+
+## 3. H1: file ownership (`guard-files.sh`)
+
+The ownership table in the script is the **single source of truth**:
+
+| Agent | May write |
+|---|---|
+| product-owner | `work/*/story.md`, `docs/requirements/**` |
+| principal-engineer | `work/*/design.md`, `docs/adr/**`, `docs/architecture/**`, `docs/conventions.md` |
+| software-engineer | `src/main/**`, `src/test/**` **except** `**/acceptance/**`, `pom.xml`, `work/*/implementation-notes.md` |
+| qa-engineer | `src/test/**/acceptance/**`, `work/*/qa-report.md` |
+| code-reviewer | `work/*/review.md` |
+| security-reviewer | `work/*/security.md` |
+
+Decision order for a role agent: payload valid → path resolvable (no `..`) → inside project →
+**protected?** (`CLAUDE.md`, `.claude/**`, `scripts/**`, `.gitignore`, `.gitattributes`, `.git/**`) → deny →
+in the ownership table? → allow, else **deny with the list of allowed paths** (so the agent learns its boundary).
+
+| Actor | Protected files | Everything else |
+|---|---|---|
+| Role agent | deny | ownership table |
+| Built-in/unknown agent (e.g. `general-purpose`) | deny | **deny inside the repo**; allowed outside (e.g. `statusline-setup` editing user settings) |
+| Main session (orchestrator or human) | **ask**: the human approves each change | allow (`.git/**` always denied) |
+
+*Why "ask" for the main session:* the human is the authority over the harness. Blocking would break normal
+work; allowing silently would let an orchestrator rewrite its own rules. "Ask" routes the decision to the human.
+In headless (`-p`) runs there is no human, so "ask" resolves to **not allowed** (fail closed).
+
+Paths are normalised (backslashes, case, `/d/…` ↔ `d:/…`, `./`, `//`) and matched case-insensitively.
+
+## 4. H2: shell guard (`guard-shell.sh`)
+
+1. **Git push protection (everyone, including the main session):** the command is split into segments
+   (`&& || ; |`), and segments whose git subcommand is `push` are analysed (handles `git -C dir push`, env prefixes).
+   Denied: `--force`, `-f` (also in clusters like `-uf`), `--force-with-lease`, `--force-if-includes`,
+   `+refspec`, destination `master` (`master`, `HEAD:master`, `x:refs/heads/master`, `HEAD` while on master),
+   implicit `git push` while on master, `--mirror`, `--all`, `--prune`; an undeterminable branch is denied (fail closed).
+   A commit message that merely *mentions* "push to master" is not affected.
+2. **Role agents: allowlist, not denylist.** A shell can write any file, so path checks on arbitrary commands
+   are impossible to do soundly. Agents may run **one** command with no shell operators (`; & | < > \` $`, no newlines):
+   SE/QA: `./mvnw|mvn <goals>` (no `exec:`/`antrun:`), `scripts/gates/*.sh`, `git status|diff|log|show` (no `--output`).
+   Reviewers, PO and PE: no shell at all. Built-in agents: read-only commands (`ls`, `cat`, `grep`, `git log`, …).
+3. **Main session:** commands that appear to modify protected files (redirects into them, `sed -i`, `rm`, `mv`,
+   `cp`, `tee`, PowerShell `Set-Content`, …) → **ask**. This is a *best-effort heuristic*; H1 is the authoritative file guard.
+
+## 5. H3: Java formatting (`format-java.sh`)
+
+After `Write`/`Edit` of a `.java` file: if `pom.xml` configures `spotless-maven-plugin`, run
+`mvn spotless:apply -DspotlessFiles=<file>`. It's a no-op for other files, or when Spotless or Maven is absent
+(the case until Phase 5). If formatting fails (usually a syntax error), it exits 2 with the **formatter diagnostic**
+(e.g. `3:17: error: illegal start of type`) so Claude can fix the file.
+
+**Phase 5 requirements discovered here:** JDK 25 is installed, and google-java-format must be pinned to
+**1.28.0+** (older versions crash with `NoSuchMethodError` in javac internals). Spotless needs
+`<lineEndings>UNIX</lineEndings>` to match `.gitattributes`.
+
+## 6. H4: agent logging and output contract (`log-agent.sh`)
+
+On `SubagentStop` (and `Stop` for `--agent` sessions), it appends a line to `logs/agent-runs.jsonl`:
+`ts, event, agent, agent_id, session, status, summary` (status parsed from `STATUS:`/`VERDICT:`).
+
+**Loop engineering:** if a role agent ends **without** its return block, the hook exits 2, which makes the agent
+continue with an instruction to finish properly. `stop_hook_active` limits this to one retry (no infinite loop).
+Logging itself never blocks; it is observability, not enforcement.
+
+PreToolUse denies and asks are logged by H1/H2 to `logs/guard-decisions.jsonl`, the raw material for `/retro` (Phase 8).
+Tests and demos set `HARNESS_LOG_DIR` so they never write to the committed logs.
+
+## 7. H5: session context (`inject-state.sh`)
+
+For the main session only (role agents get their context from the brief), it prints a short block that becomes context:
+
+```
+## Harness context (injected by the SessionStart hook)
+- Roadmap phase: 3 (Harness)
+- Git: branch master, 0 uncommitted change(s)
+- Active work items: FEAT-001: stage=design, fix loop=1/3      (from work/*/state.json, schema in Phase 4)
+- Agent definitions: OK (6/6 valid)                             (or the G0 lint failures)
+```
+
+This is how a fresh or compacted session knows where the workflow stands without the human re-explaining.
+
+## 8. Quality gates (`scripts/gates/`)
+
+Pure bash and awk (no node/jq), so they run in a plain Maven CI image. Exit 0 = PASS, 1 = FAIL. Every gate
+**fails closed** when it cannot be evaluated (missing file, no `pom.xml`, no Maven, missing report).
+Thresholds live in `scripts/gates/gates.conf` (protected; no environment overrides), so the agent whose work
+is being checked cannot loosen its own gate. Coverage is computed by the gate from `jacoco.csv`, not by a
+`pom.xml` rule an agent could edit.
+
+Notable checks:
+- **G4 doesn't trust a green build:** it counts executed test cases in the Surefire/Failsafe XML reports and requires
+  acceptance-package tests to have **actually run**. (Phase 3 finding: a test class named `*AT` is silently skipped by
+  Surefire; `mvn verify` still says BUILD SUCCESS.)
+- **G5 doesn't trust the verdict:** an APPROVE with a blocker/major row in its own findings table fails.
+- **G1 is a pre-check, not the approval:** it verifies the story is *ready* (ACs, BRs, no placeholders, no unanswered
+  questions); the human still approves.
+
+## 9. How to test
+
+| What | Command | Covers |
+|---|---|---|
+| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 111 cases: allow/deny/ask for every role, protected files, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library), logging, contract retry, session injection |
+| Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | Fixture pass/fail cases for G0, G1, G3, G4, G5 |
+| Gates with real Maven | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | Real JUnit 5 + JaCoCo + Spotless project: G3/G4 pass and fail, format-java formatting and syntax-error feedback |
+| Live, through Claude Code | probe sessions in a **disposable repo copy** (see the evidence log) | The real hook plumbing with `agent_type` set by Claude Code |
+
+**Testing a guard in isolation from the prompt layer:** a real role agent usually refuses out-of-role work on its own
+(Phase 3: the code-reviewer refused even an authorised test). To see the hook, run a *probe* agent defined with
+`--agents` that carries the role's name but has no role prompt, in a disposable copy of the repo.
+
+After changing hooks or `settings.json`, **restart the session**: Claude Code reads hook configuration at startup.
+
+## 10. Known limitations
+
+- The main session's own role ("coordinate, don't build") is still prompt-enforced; only harness files are guarded for it.
+- The protected-file shell heuristic for the main session is best effort (H1 is authoritative for file tools).
+- Maven runs plugins that can execute code; the agent allowlist blocks `exec:`/`antrun:` but not a malicious `pom.xml` plugin.
+  `pom.xml` changes are reviewed at G5 and need human approval for new dependencies.
+- Path matching is case-insensitive (correct on Windows; on Linux `Work/x/review.md` would match `work/*/review.md`).
+- Built-in `Explore`/`Plan` agents keep read-only shell access only.
