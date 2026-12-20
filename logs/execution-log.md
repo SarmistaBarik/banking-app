@@ -19,6 +19,7 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-20 | Phase 2 | Orchestrator | Corrective actions F1–F5 applied; F1 re-verified with PO re-run | Awaiting human review |
 | 2026-12-20 | Phase 3 | Human | Approved Phase 2; started Phase 3 (scope: ownership hooks, push protection, formatting, logging, context injection, Maven gates, agent lint) | — |
 | 2026-12-20 | Phase 3 | Orchestrator | Probed real hook payloads: `agent_type` present for subagents and `--agent` sessions, absent for the main session | Per-agent enforcement feasible (ADR-0007) |
-| 2026-12-20 | Phase 3 | Orchestrator | Implemented hooks H1–H5, gates G0/G1/G3/G4/G5, `settings.json`, harness tests | 111 hook tests + 33 gate tests (real Maven) pass |
+| 2026-12-20 | Phase 3 | Orchestrator | Implemented hooks H1–H5, gates G0/G1/G3/G4/G5, `settings.json`, harness tests | 114 hook tests + 33 gate tests (real Maven) pass |
 | 2026-12-20 | Phase 3 | Orchestrator | Live probes via Claude Code in a disposable sandbox (auto-mode classifier refused tampering probes in the real repo) | All permitted ops allowed, all prohibited ops blocked; see `logs/phase-3-harness-tests.md` |
 | 2026-12-20 | Phase 3 | Orchestrator | Drafted ADR-0007 (hook enforcement) and ADR-0008 (Node JSON helper) | **Proposed**, awaiting human approval |
+| 2026-12-20 | Phase 3 | Orchestrator | Decision log showed 2 false-positive asks on this session's own commands; heuristic made per-segment | 114/114 hook tests pass |

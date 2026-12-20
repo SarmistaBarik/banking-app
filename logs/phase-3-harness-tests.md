@@ -18,7 +18,7 @@ So enforcement can be keyed per agent, not per stage (ADR-0007).
 
 | Suite | Result |
 |---|---|
-| `bash scripts/tests/test-hooks.sh` | **111 passed, 0 failed** |
+| `bash scripts/tests/test-hooks.sh` | **114 passed, 0 failed** (111 + 3 regression cases from P3-13) |
 | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | **33 passed, 0 failed** (fixtures + real Maven 3.10.3 / JDK 25) |
 
 Coverage of `test-hooks.sh`, with a permitted **and** a prohibited case for every hook:
@@ -84,3 +84,5 @@ Total live-test cost: about $1.
 | P3-9 | `format-java` fed Claude a Maven stack trace on syntax errors | Extract the formatter diagnostic lines |
 | P3-10 | Real `code-reviewer` refused even an authorised out-of-role attempt | Not a defect (prompt layer works); probe-agent technique documented for isolating the hook layer |
 | P3-11 | Live tampering probes in the real repo were refused by the auto-mode classifier | Re-run in a disposable copy with its remote removed |
+| P3-12 | Hooks took effect **in the running session** as soon as `settings.json` was created (assumed: startup only) | harness.md corrected; the two real `logs/guard-decisions.jsonl` entries are this session being guarded |
+| P3-13 | Those two entries were **false positives** of the main-session shell heuristic (whole-command matching) | Heuristic evaluated per command segment; 3 regression tests; first use of the decision log to tune the harness |

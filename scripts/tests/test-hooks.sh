@@ -164,6 +164,12 @@ expect ask   guard-shell "main: rm .claude/agents/qa-engineer.md"       "$(B - '
 expect allow guard-shell "main: cat CLAUDE.md"                          "$(B - 'cat CLAUDE.md')"
 expect allow guard-shell "main: git add .claude/ && git status"         "$(B - 'git add .claude/ && git status')"
 expect allow guard-shell "main: ./mvnw verify"                          "$(B - './mvnw verify')"
+# regression for false positives seen in logs/guard-decisions.jsonl during Phase 3 (whole-command matching)
+expect allow guard-shell "main: rm -rf work/x; bash scripts/tests/t.sh > out (writer and protected path in different segments)" \
+                                                                         "$(B - 'rm -rf work/DRYRUN-301-demo && bash scripts/tests/test-hooks.sh > /tmp/out.txt 2>&1')"
+expect ask   guard-shell "main: git status; rm .claude/agents/x.md (same segment still caught)" \
+                                                                         "$(B - 'git status; rm .claude/agents/x.md')"
+expect ask   guard-shell "main: cat x | tee CLAUDE.md"                  "$(B - 'cat x | tee CLAUDE.md')"
 expect deny  guard-shell "empty command"                                "$(B software-engineer '   ')"
 
 echo

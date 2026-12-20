@@ -114,15 +114,21 @@ agent_policy() {
 }
 
 # ---- 3. Main session: protected-file heuristic (best effort; the file guard is authoritative) ---
+# Evaluated per command segment (split on ; & | newline): the writing command and the protected
+# path must appear in the SAME segment. (Phase 3 finding: whole-command matching asked about
+# "rm -rf work/x; bash scripts/tests/t.sh > out", which touches nothing protected.)
 main_policy() {
   local lc="${CMD,,}"; lc="${lc//\\//}"
   local prot='(claude\.md|\.claude/|scripts/|\.gitattributes|\.gitignore)'
   local redirect=">>?[[:space:]]*[\"']?[^[:space:]]*${prot}"
-  local writer='(^|[[:space:];&|(])(tee|rm|mv|cp|truncate|set-content|add-content|out-file|remove-item|move-item|copy-item|new-item|rename-item)([[:space:]]|$)'
-  local sed_inplace='(^|[[:space:];&|(])sed[[:space:]][^;&|]*-i'
-  if [[ $lc =~ $redirect ]] || { [[ $lc =~ $writer || $lc =~ $sed_inplace ]] && [[ $lc =~ $prot ]]; }; then
-    ask "this command appears to modify protected harness files. Approve only if you (the human) asked for it."
-  fi
+  local writer='(^|[[:space:](])(tee|rm|mv|cp|truncate|set-content|add-content|out-file|remove-item|move-item|copy-item|new-item|rename-item)([[:space:]]|$)'
+  local sed_inplace='(^|[[:space:](])sed[[:space:]].*-i'
+  local seg
+  while IFS= read -r seg; do
+    if [[ $seg =~ $redirect ]] || { [[ $seg =~ $writer || $seg =~ $sed_inplace ]] && [[ $seg =~ $prot ]]; }; then
+      ask "this command appears to modify protected harness files. Approve only if you (the human) asked for it."
+    fi
+  done < <(printf '%s\n' "$lc" | tr ';&|' '\n\n\n')
 }
 
 if [[ -n $AGENT ]]; then agent_policy; else main_policy; fi

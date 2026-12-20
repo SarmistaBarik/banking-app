@@ -85,7 +85,9 @@ Paths are normalised (backslashes, case, `/d/…` ↔ `d:/…`, `./`, `//`) and 
    SE/QA: `./mvnw|mvn <goals>` (no `exec:`/`antrun:`), `scripts/gates/*.sh`, `git status|diff|log|show` (no `--output`).
    Reviewers, PO and PE: no shell at all. Built-in agents: read-only commands (`ls`, `cat`, `grep`, `git log`, …).
 3. **Main session:** commands that appear to modify protected files (redirects into them, `sed -i`, `rm`, `mv`,
-   `cp`, `tee`, PowerShell `Set-Content`, …) → **ask**. This is a *best-effort heuristic*; H1 is the authoritative file guard.
+   `cp`, `tee`, PowerShell `Set-Content`, …) → **ask**. Evaluated **per command segment**: the writer and the protected
+   path must be in the same segment (tuned after false positives appeared in `logs/guard-decisions.jsonl`).
+   This is a *best-effort heuristic*; H1 is the authoritative file guard.
 
 ## 5. H3: Java formatting (`format-java.sh`)
 
@@ -144,7 +146,7 @@ Notable checks:
 
 | What | Command | Covers |
 |---|---|---|
-| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 111 cases: allow/deny/ask for every role, protected files, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library), logging, contract retry, session injection |
+| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 114 cases: allow/deny/ask for every role, protected files, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library), logging, contract retry, session injection |
 | Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | Fixture pass/fail cases for G0, G1, G3, G4, G5 |
 | Gates with real Maven | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | Real JUnit 5 + JaCoCo + Spotless project: G3/G4 pass and fail, format-java formatting and syntax-error feedback |
 | Live, through Claude Code | probe sessions in a **disposable repo copy** (see the evidence log) | The real hook plumbing with `agent_type` set by Claude Code |
@@ -153,7 +155,9 @@ Notable checks:
 (Phase 3: the code-reviewer refused even an authorised test). To see the hook, run a *probe* agent defined with
 `--agents` that carries the role's name but has no role prompt, in a disposable copy of the repo.
 
-After changing hooks or `settings.json`, **restart the session**: Claude Code reads hook configuration at startup.
+Hook configuration can take effect **in a running session** as soon as `.claude/settings.json` changes
+(observed in Phase 3: this harness began guarding the session that created it). To be sure a change is
+picked up, restart the session. Agent definitions, by contrast, load only at startup.
 
 ## 10. Known limitations
 
