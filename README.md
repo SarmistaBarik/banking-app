@@ -23,7 +23,7 @@ between stages and human approval for important decisions.
 
 ## Status
 
-Phase 1 (Context) of the [roadmap](docs/architecture/agentic-architecture.md#10-incremental-roadmap).
+Phase 2 (Agents) of the [roadmap](docs/architecture/agentic-architecture.md#10-incremental-roadmap).
 No application code exists yet. This is intentional: the process is built before the product.
 
 ## Tech decisions at a glance

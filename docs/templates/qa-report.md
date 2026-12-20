@@ -2,7 +2,7 @@
 
 - **Author:** QA Engineer agent
 - **Date:** YYYY-MM-DD
-- **Result:** PASS | FAIL
+- **Result:** PASS | FAIL | NOT EXECUTED  (NOT EXECUTED = tests written but could not run; never report PASS without a run)
 
 ## Acceptance-criteria traceability
 

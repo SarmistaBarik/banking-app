@@ -66,6 +66,21 @@ Principle: **maker/checker separation.** Reviewers are read-only, and builders c
 
 **Enforcement layers** (weakest to strongest): system prompt → tool allowlist in agent frontmatter → `PreToolUse` path-guard hook.
 
+### Agent definitions (`.claude/agents/`)
+
+| Agent | File | Model | Tools | Rationale |
+|---|---|---|---|---|
+| Product Owner | `product-owner.md` | sonnet | Read, Grep, Glob, Write, Edit | Writes documents; no shell needed |
+| Principal Engineer | `principal-engineer.md` | opus | Read, Grep, Glob, Write, Edit | Deepest reasoning; errors here compound downstream |
+| Software Engineer | `software-engineer.md` | sonnet | Read, Grep, Glob, Write, Edit, Bash | Needs a shell to build and test; high volume, so a cost-efficient model |
+| QA Engineer | `qa-engineer.md` | sonnet | Read, Grep, Glob, Write, Edit, Bash | Needs a shell to run tests |
+| Code Reviewer | `code-reviewer.md` | opus | Read, Grep, Glob, Write | No Edit/Bash: `Write` only for its report; the diff is prepared by the orchestrator |
+| Security Reviewer | `security-reviewer.md` | opus | Read, Grep, Glob, Write | Same; scan output comes from harness gate scripts |
+
+Principle: **running things belongs to the harness; judgment belongs to the agents.** Reviewers have no shell, so
+"read-only" isn't undermined by `echo > file`. Tool allowlists are per *tool*, not per *path*: path boundaries are
+prompt-only until the Phase 3 hooks. Dry-run evidence: `logs/phase-2-agent-dry-runs.md`.
+
 ## 5. Workflow and handoffs
 
 ```

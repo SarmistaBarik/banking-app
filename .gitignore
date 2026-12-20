@@ -23,3 +23,7 @@ Thumbs.db
 
 # --- Logs from the running app (the agent execution log in logs/ IS tracked) ---
 *.log
+
+# --- Agent dry runs: throwaway artifacts are never committed ---
+work/DRYRUN-*/
+src/**/dryrun/

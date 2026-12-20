@@ -4,7 +4,7 @@ Java 17 / Spring Boot 3 / Maven REST API: **deposit**, **withdraw**, **check bal
 The real goal is exploring **agentic software development**: an orchestrator coordinating
 specialised agents through a gated SDLC, with human approval for important decisions.
 
-**Current phase:** 1 (Context). No application code yet. See the roadmap in
+**Current phase:** 2 (Agents). No application code yet. See the roadmap in
 `docs/architecture/agentic-architecture.md` §10.
 
 ## Project map
@@ -18,7 +18,7 @@ specialised agents through a gated SDLC, with human approval for important decis
 | `docs/templates/` | Required formats for every agent output and handoff | — |
 | `work/FEAT-NNN-*/` | One folder per feature in progress: `state.json` + stage artifacts | Orchestrator |
 | `logs/execution-log.md` | Append-only cross-feature audit log | Orchestrator / hooks |
-| `.claude/agents/` | Subagent definitions (Phase 2) | — |
+| `.claude/agents/` | The six role subagents (prompt, tools, model) | Human approves changes |
 | `.claude/hooks/`, `scripts/gates/` | Harness: bash hooks and gate scripts (Phase 3) | — |
 
 Read documents **on demand** when your task needs them. Do not load everything up front.
@@ -56,6 +56,11 @@ Requirements [PO] → G1 ◆human → Design [PE] → G2 ◆human → Implement 
 - `work/FEAT-NNN-*/state.json` is the source of truth. Update it after every stage and gate.
 - Briefs to agents use `docs/templates/handoff-brief.md`. Pass **file paths, not pasted content**.
 - After each completed stage: append to the feature `log.md` and `logs/execution-log.md`, then commit.
+- **Human answers to open questions go back to the product-owner** to be folded into `story.md`.
+  G1 passes only when the story file itself has no unanswered questions; answers living only in a brief don't count.
+- **Never substitute agents.** If a role agent is missing or fails to load, stop and report it. Never fall
+  back to `general-purpose` or do the work yourself, because that silently removes the role's tool restrictions.
+- Agent definitions load at session start: after changing `.claude/agents/`, restart the session.
 
 **Also ask the human before:** accepting a new ADR, adding a dependency, changing gates/hooks/agent
 definitions, or anything hard to reverse.
