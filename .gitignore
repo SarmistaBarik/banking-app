@@ -1,0 +1,25 @@
+# --- Build output (Maven) ---
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# --- IDEs ---
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Claude Code: personal/local settings are never shared ---
+.claude/settings.local.json
+
+# --- Secrets ---
+.env
+*.env
+*.pem
+*.key
+
+# --- Logs from the running app (the agent execution log in logs/ IS tracked) ---
+*.log
