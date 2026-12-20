@@ -5,10 +5,10 @@ overrides a convention, and changing a convention needs human approval.
 
 ## 1. Code structure
 
-Package root: `com.kata.banking`. Layered and dependency-inverted (hexagonal-lite):
+Package root: `com.banking.app`. Layered and dependency-inverted (hexagonal-lite):
 
 ```
-com.kata.banking
+com.banking.app
 ├── domain/          # Account, Money, domain exceptions, AccountRepository (interface)
 │                    #   — pure Java: NO Spring, NO web, NO persistence imports
 ├── application/     # Use cases / services orchestrating the domain (DepositService, …)

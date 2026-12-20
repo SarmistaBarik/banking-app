@@ -10,3 +10,4 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-20 | Phase 0 | Orchestrator | Created repo foundations: `.gitignore`, README, docs skeleton, ADR-0001…0006 | Awaiting human review |
 | 2026-12-20 | Phase 0 | Human | Reviewed Phase 0 | Approved; Phase 1 started |
 | 2026-12-20 | Phase 1 | Orchestrator | Created `CLAUDE.md`, `docs/conventions.md`, templates (story, design, handoff brief, QA report, review report), `.gitattributes` (LF normalisation) | Awaiting human review |
+| 2026-12-20 | Phase 1 | Human | Reviewed conventions: package root `com.banking.app`; confirmed layering, Problem Details errors, 80 % line-coverage gate | Conventions updated and approved |
