@@ -1,0 +1,13 @@
+# Normalise line endings in the repository to LF.
+# Why: bash scripts with CRLF fail ("$'\r': command not found"), and agents write LF.
+# Mixed endings also create noisy diffs that confuse reviewers (human and agent).
+* text=auto eol=lf
+
+# Windows-only scripts must keep CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files: never touch
+*.jar binary
+*.png binary
+*.jpg binary

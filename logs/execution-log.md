@@ -8,3 +8,5 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-20 | Phase 0 | Orchestrator | Proposed agentic architecture | Approved by human |
 | 2026-12-20 | Phase 0 | Human | Decisions: Maven, bash scripts, in-memory persistence, PR/MR in scope, keep `master` | Recorded as ADR-0003…0006 |
 | 2026-12-20 | Phase 0 | Orchestrator | Created repo foundations: `.gitignore`, README, docs skeleton, ADR-0001…0006 | Awaiting human review |
+| 2026-12-20 | Phase 0 | Human | Reviewed Phase 0 | Approved; Phase 1 started |
+| 2026-12-20 | Phase 1 | Orchestrator | Created `CLAUDE.md`, `docs/conventions.md`, templates (story, design, handoff brief, QA report, review report), `.gitattributes` (LF normalisation) | Awaiting human review |
