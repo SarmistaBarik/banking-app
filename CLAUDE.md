@@ -85,8 +85,10 @@ definitions, or anything hard to reverse.
 | Gate G4: verify, coverage ≥ 80 %, AC traceability, QA PASS | `bash scripts/gates/g4-tests.sh work/FEAT-NNN-x` |
 | Gate G5: both reviews APPROVE, no blocker/major | `bash scripts/gates/g5-review.sh work/FEAT-NNN-x` |
 | Harness self-tests | `bash scripts/tests/test-hooks.sh` · `bash scripts/tests/test-gates.sh` |
+| Live hook-enforcement probes (API credits; sandboxed) | `bash scripts/tests/probe-hooks-live.sh` |
 
 Gate exit code 0 = PASS, 1 = FAIL. The Maven build (`./mvnw verify`) arrives in Phase 5.
+Prerequisite: **Node.js on PATH** (hooks fail closed without it). Hooks are guardrails, not an OS sandbox.
 
 ## Working style
 

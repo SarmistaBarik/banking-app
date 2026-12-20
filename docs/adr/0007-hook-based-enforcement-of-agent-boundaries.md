@@ -1,6 +1,6 @@
 # ADR-0007: Hook-based enforcement of agent boundaries
 
-- **Status:** Proposed (awaiting human approval at the end of Phase 3)
+- **Status:** Accepted (2026-12-20, approved by the human with conditions; see below)
 - **Date:** 2026-12-20
 - **Deciders:** Human (project owner); drafted by the orchestrator during harness work
 
@@ -23,6 +23,18 @@ agent's identity (`agent_type`), verified empirically for both `--agent` session
 5. Force-push and any push to `master` are denied for every actor (ADR-0006).
 6. Unknown or built-in agents may not write inside the repository, so the "never substitute agents" rule is enforced.
 7. Gate thresholds live in a protected config file without environment overrides; coverage is computed by the gate.
+
+## Conditions of acceptance (human, 2026-12-20)
+
+1. **Guardrails, not a sandbox.** Hooks enforce boundaries on Claude Code tool calls only. They are *not* an
+   OS-level security sandbox. They don't constrain processes started by allowed commands (e.g. Maven plugins,
+   test code), edits made outside Claude Code, or a user who disables hooks. Real isolation would need OS or
+   container controls (separate user, read-only mounts, devcontainer). See harness.md §10.
+2. **Fail closed is mandatory** for missing Node.js, malformed payload JSON and unexpected errors. Each is covered by
+   an automated test in `scripts/tests/test-hooks.sh`.
+3. **Two kinds of evidence are kept separate.** Probe-agent tests prove *hook enforcement* independently of prompts;
+   real-agent dry runs prove the actual agents' *behavioural compliance*. Neither substitutes for the other
+   (harness.md §9).
 
 ## Consequences
 

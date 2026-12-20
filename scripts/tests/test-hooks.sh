@@ -104,12 +104,31 @@ expect deny  guard-files "SE NotebookEdit on docs (notebook_path)"     "$(pj sof
 expect deny  guard-files "payload without file_path"                   "$(pj software-engineer Write content 'x')"
 expect deny  guard-files "invalid JSON payload"                        'this is { not json'
 # fail-closed on internal errors: the env var must reach the hook process itself
-out="$(W software-engineer src/main/A.java | HARNESS_SIMULATE_CRASH=1 bash "$H/guard-files.sh" 2>&1)"; rc=$?
+p="$(W software-engineer src/main/A.java)"; out="$(printf "%s" "$p" | HARNESS_SIMULATE_CRASH=1 bash "$H/guard-files.sh" 2>&1)"; rc=$?
 if (( rc == 2 )); then PASS=$((PASS+1)); echo "  [PASS] deny  crash inside guard is converted to a block (exit 2), not exit 1"; echo "         -> $out"
 else FAIL=$((FAIL+1)); echo "  [FAIL] crashing guard returned $rc (would fail OPEN)"; fi
+# fail-closed without Node.js (ADR-0008 condition): run the hooks with node removed from PATH
+NONODE="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do
+            [[ -n $d && ( -e "$d/node" || -e "$d/node.exe" ) ]] || printf '%s:' "$d"; done)"
+if PATH="$NONODE" command -v node >/dev/null 2>&1; then
+  FAIL=$((FAIL+1)); echo "  [FAIL] could not build a PATH without node - missing-node tests not run"
+else
+  for g in guard-files guard-shell; do
+    if [[ $g == guard-files ]]; then p="$(W software-engineer src/main/A.java)"; else p="$(pj software-engineer Bash command './mvnw test')"; fi
+    out="$(printf '%s' "$p" | PATH="$NONODE" bash "$H/$g.sh" 2>&1)"; rc=$?
+    if (( rc == 2 )) && [[ $out == *node* ]]; then PASS=$((PASS+1)); echo "  [PASS] deny  $g without Node.js blocks an otherwise-allowed call"; echo "         -> $out"
+    else FAIL=$((FAIL+1)); echo "  [FAIL] $g without Node.js returned rc=$rc (must be 2): $out"; fi
+  done
+  out="$(printf '{}' | PATH="$NONODE" bash "$H/inject-state.sh" 2>&1)"; rc=$?
+  if (( rc == 0 )) && [[ $out == *"Node.js is not on PATH"* ]]; then PASS=$((PASS+1)); echo "  [PASS] inject-state warns at session start when Node.js is missing (never blocks)"
+  else FAIL=$((FAIL+1)); echo "  [FAIL] inject-state without Node.js: rc=$rc out=$out"; fi
+  out="$(printf '{}' | PATH="$NONODE" bash "$H/log-agent.sh" 2>&1)"; rc=$?
+  if (( rc == 0 )); then PASS=$((PASS+1)); echo "  [PASS] log-agent without Node.js degrades gracefully (exit 0, agent may stop)"
+  else FAIL=$((FAIL+1)); echo "  [FAIL] log-agent without Node.js returned rc=$rc"; fi
+fi
 for g in guard-files guard-shell; do   # guard copied without its library must still block
   mkdir -p "$TMP/nolib"; cp "$H/$g.sh" "$TMP/nolib/"
-  out="$(W software-engineer src/main/A.java | bash "$TMP/nolib/$g.sh" 2>&1)"; rc=$?
+  p="$(W software-engineer src/main/A.java)"; out="$(printf "%s" "$p" | bash "$TMP/nolib/$g.sh" 2>&1)"; rc=$?
   if (( rc == 2 )); then PASS=$((PASS+1)); echo "  [PASS] deny  $g with missing hook library blocks"; echo "         -> $out"
   else FAIL=$((FAIL+1)); echo "  [FAIL] $g with missing library returned $rc (would fail OPEN)"; fi
 done

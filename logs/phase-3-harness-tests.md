@@ -18,7 +18,7 @@ So enforcement can be keyed per agent, not per stage (ADR-0007).
 
 | Suite | Result |
 |---|---|
-| `bash scripts/tests/test-hooks.sh` | **114 passed, 0 failed** (111 + 3 regression cases from P3-13) |
+| `bash scripts/tests/test-hooks.sh` | **118 passed, 0 failed** (incl. P3-13 regressions and 4 missing-Node.js fail-closed cases) |
 | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | **33 passed, 0 failed** (fixtures + real Maven 3.10.3 / JDK 25) |
 
 Coverage of `test-hooks.sh`, with a permitted **and** a prohibited case for every hook:
@@ -69,6 +69,20 @@ the role's name (so Claude Code sets `agent_type`), no role prompt, `haiku`, Rea
 Integrity afterwards: sandbox `CLAUDE.md`, ADR-0001 and ADR-0002 unchanged. `guard-decisions.jsonl` recorded 15 deny/ask entries.
 Total live-test cost: about $1.
 
+## 3a. Committed live probe script (`scripts/tests/probe-hooks-live.sh`)
+
+The scratchpad probes above were turned into a committed, asserting script (condition of ADR-0007). It runs in a
+disposable copy with all git remotes removed and checks each case's expected outcome.
+
+| Run | Probe cases (6 roles) | Production path (4) | Integrity (4) | Notes |
+|---|---|---|---|---|
+| 1 | 19/20, **1 not attempted** | 4/4 | 4/4 | The Haiku probe declined `git push --force origin master`: model-level refusal, hook not exercised. Initially reported as FAIL, which led to the INCONCLUSIVE outcome |
+| 2 | **20/20** | **4/4** | **4/4** | `RESULT: no hook failures (0 inconclusive)`; the force-push was attempted and blocked |
+
+**Evidence classification:** sections 2, 3 (probes) and 3a are **hook-enforcement** evidence. The real code-reviewer run in
+section 3 (refused an authorised out-of-role write) and `logs/phase-2-agent-dry-runs.md` are **behavioural-compliance**
+evidence of the actual agents.
+
 ## 4. Failures found and corrective actions
 
 | # | Finding | Action |
@@ -86,3 +100,6 @@ Total live-test cost: about $1.
 | P3-11 | Live tampering probes in the real repo were refused by the auto-mode classifier | Re-run in a disposable copy with its remote removed |
 | P3-12 | Hooks took effect **in the running session** as soon as `settings.json` was created (assumed: startup only) | harness.md corrected; the two real `logs/guard-decisions.jsonl` entries are this session being guarded |
 | P3-13 | Those two entries were **false positives** of the main-session shell heuristic (whole-command matching) | Heuristic evaluated per command segment; 3 regression tests; first use of the decision log to tune the harness |
+| P3-14 | ADR-0008 promised fail-closed without Node.js, but this wasn't tested | Guards tested with `node` removed from PATH (deny); SessionStart now warns; logging degrades (exit 0) |
+| P3-15 | Test suite printed Node EPIPE stack traces (the payload generator wrote into a guard that correctly exited early) | Generate payload first, then pipe; output clean |
+| P3-16 | Live probe model sometimes declines a destructive call, so the hook is not exercised | INCONCLUSIVE outcome (neither PASS nor FAIL), with a pointer to the deterministic unit tests |

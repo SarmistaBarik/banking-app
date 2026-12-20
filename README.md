@@ -26,6 +26,13 @@ between stages and human approval for important decisions.
 Phase 3 (Harness) of the [roadmap](docs/architecture/agentic-architecture.md#10-incremental-roadmap).
 No application code exists yet. This is intentional: the process is built before the product.
 
+## Prerequisites
+
+- **Node.js** on `PATH`: required by the Claude Code hooks (ADR-0008). Without it, the guards block all writes (fail closed).
+- bash (Git Bash on Windows) and git; JDK 17+ and Maven for the build and the quality gates.
+
+Hooks are guardrails inside Claude Code, not an OS-level sandbox ([harness.md](docs/architecture/harness.md#0-scope-and-prerequisites)).
+
 ## Tech decisions at a glance
 
 | Area | Choice | ADR |
@@ -33,5 +40,7 @@ No application code exists yet. This is intentional: the process is built before
 | Language / framework | Java 17, Spring Boot 3 | — (given) |
 | Build tool | Maven | [ADR-0003](docs/adr/0003-use-maven-as-build-tool.md) |
 | Hook & gate scripts | bash (Git Bash on Windows) | [ADR-0004](docs/adr/0004-bash-for-hooks-and-gate-scripts.md) |
+| Agent boundaries | Hook enforcement, fail-closed | [ADR-0007](docs/adr/0007-hook-based-enforcement-of-agent-boundaries.md) |
+| Hook JSON parsing | Node.js helper | [ADR-0008](docs/adr/0008-node-json-helper-for-hooks.md) |
 | Persistence | In-memory (behind a repository interface) | [ADR-0005](docs/adr/0005-in-memory-persistence-initially.md) |
 | Branching / merging | `master` trunk, feature branches, PR/MR approval | [ADR-0006](docs/adr/0006-branching-and-merge-strategy.md) |

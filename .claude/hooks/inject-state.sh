@@ -7,6 +7,14 @@ set -uo pipefail
 HOOK_NAME=inject-state
 source "${BASH_SOURCE[0]%/*}/lib/common.sh"
 
+if ! command -v node >/dev/null 2>&1; then   # harness prerequisite missing (ADR-0008)
+  cat <<'EOF'
+## Harness context (injected by the SessionStart hook)
+- WARNING: Node.js is not on PATH. It is a harness prerequisite (ADR-0008). The guard hooks are failing
+  closed: every Write/Edit/Bash tool call will be BLOCKED until Node.js is installed or added to PATH.
+EOF
+  exit 0
+fi
 read_payload agent_type source cwd || exit 0
 [[ -z ${HP[0]:-} ]] || exit 0
 ROOT_RAW="${CLAUDE_PROJECT_DIR:-${HP[2]:-}}"

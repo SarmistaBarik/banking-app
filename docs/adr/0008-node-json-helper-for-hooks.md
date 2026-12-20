@@ -1,6 +1,6 @@
 # ADR-0008: Node.js JSON helper for hook scripts
 
-- **Status:** Proposed (awaiting human approval at the end of Phase 3)
+- **Status:** Accepted (2026-12-20, approved by the human with conditions; see below)
 - **Date:** 2026-12-20
 - **Deciders:** Human (project owner)
 - **Relates to:** ADR-0004 (bash for hooks and gate scripts), which anticipated this: "If `jq` is unavailable, a tiny helper may be needed."
@@ -19,6 +19,13 @@ machine. Node.js and Python are; the Windows `python3` command may be a Microsof
 - If `node` is missing, guards **fail closed** (deny), and logging/injection hooks degrade silently.
 - **Gate scripts do not use the helper.** They parse only Markdown, CSV and XML with bash/awk/grep, so they run in a
   plain Maven CI image.
+
+## Conditions of acceptance (human, 2026-12-20)
+
+1. **Node.js is a harness prerequisite** for anyone running Claude Code in this repository (README, harness.md).
+   The SessionStart hook warns when `node` is not on PATH.
+2. **Fail closed without Node.js:** guards deny every guarded tool call (tested by running the guards with `node`
+   removed from PATH). Logging and context-injection hooks degrade gracefully and never block.
 
 ## Consequences
 

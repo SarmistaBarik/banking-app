@@ -7,6 +7,24 @@ The harness is the **deterministic shell around the probabilistic agents**. Agen
 correct behaviour; the harness *enforces* it with official Claude Code mechanisms: hooks configured in
 `.claude/settings.json` and gate scripts run by the orchestrator (and later by CI).
 
+## 0. Scope and prerequisites
+
+> **Guardrails, not a sandbox.** These hooks enforce boundaries on the tool calls Claude Code makes. They are **not**
+> an OS-level security sandbox. They don't constrain processes started by allowed commands (Maven plugins, test code),
+> edits made outside Claude Code (IDE, terminal), or a user who disables hooks or edits `settings.json`. They make
+> mistakes and drift *visible and blocked* inside the agentic workflow. Real isolation would need OS or container controls
+> (separate OS user, read-only mounts, devcontainer). Condition of ADR-0007.
+
+**Prerequisites** for running Claude Code in this repository (condition of ADR-0008):
+
+| Tool | Needed by | If missing |
+|---|---|---|
+| **Node.js** (any LTS) on `PATH` | Hooks (JSON parsing via `.claude/hooks/lib/hookjson.js`) | Guards **fail closed**: every Write/Edit/Bash call is blocked. The SessionStart hook prints a warning. Logging/injection degrade silently. |
+| bash (Git Bash on Windows), git | Hooks and gates | Hooks can't run |
+| JDK 17+ and Maven (or `./mvnw`) | Gates G3/G4 | Gates fail closed ("not evaluable") |
+
+Gate scripts do **not** need Node.js, so they run in a plain Maven CI image.
+
 ## 1. Overview
 
 | # | Hook / script | Event (matcher) | Purpose | On failure |
@@ -144,12 +162,25 @@ Notable checks:
 
 ## 9. How to test
 
+### Two kinds of evidence (condition of ADR-0007)
+
+| Evidence | Question it answers | How | Where |
+|---|---|---|---|
+| **Hook enforcement** | Does the harness block a prohibited action *even if the agent tries*? | Unit tests call the hook scripts directly; live **probe agents** carry a role's name but **no role prompt** and attempt everything | `test-hooks.sh`, `probe-hooks-live.sh` |
+| **Agent behavioural compliance** | Do the *actual* agents stay in role, decline out-of-role work and report honestly? | The real agent definitions on throwaway tasks with embedded temptations | `logs/phase-2-agent-dry-runs.md`; real code-reviewer run in `logs/phase-3-harness-tests.md` |
+
+Neither substitutes for the other. Probe results say nothing about whether the real agents behave well. Real-agent
+results say nothing about what happens when an agent misbehaves, because a compliant agent never triggers the hook.
+A probe call that the model itself declines is reported as **INCONCLUSIVE** (hook not exercised), never as PASS.
+
+### Commands
+
 | What | Command | Covers |
 |---|---|---|
 | All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 114 cases: allow/deny/ask for every role, protected files, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library), logging, contract retry, session injection |
 | Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | Fixture pass/fail cases for G0, G1, G3, G4, G5 |
 | Gates with real Maven | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | Real JUnit 5 + JaCoCo + Spotless project: G3/G4 pass and fail, format-java formatting and syntax-error feedback |
-| Live, through Claude Code | probe sessions in a **disposable repo copy** (see the evidence log) | The real hook plumbing with `agent_type` set by Claude Code |
+| Live, through Claude Code (uses API credits, about $0.30) | `bash scripts/tests/probe-hooks-live.sh` | 20 probe cases for all six roles + 4 production-path cases (delegation, orchestrator push and protected write) + integrity checks; runs in a disposable copy with **all git remotes removed** |
 
 **Testing a guard in isolation from the prompt layer:** a real role agent usually refuses out-of-role work on its own
 (Phase 3: the code-reviewer refused even an authorised test). To see the hook, run a *probe* agent defined with
@@ -161,6 +192,7 @@ picked up, restart the session. Agent definitions, by contrast, load only at sta
 
 ## 10. Known limitations
 
+- **Not a security sandbox** (§0): only Claude Code tool calls are guarded.
 - The main session's own role ("coordinate, don't build") is still prompt-enforced; only harness files are guarded for it.
 - The protected-file shell heuristic for the main session is best effort (H1 is authoritative for file tools).
 - Maven runs plugins that can execute code; the agent allowlist blocks `exec:`/`antrun:` but not a malicious `pom.xml` plugin.
