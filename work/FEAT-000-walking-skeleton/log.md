@@ -28,3 +28,5 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T12:02:38.309Z · review: code-reviewer returned APPROVE · 0 blocker, 0 major, 7 minor (handler logging/properties, generic validation message, double-encoded test inputs, loose assertions, naming)
 - 2026-12-21T12:02:38.309Z · review → g5 · agents_done (agent) · code-reviewer + security-reviewer
 - 2026-12-21T12:02:39.291Z · g5 → pr_open · gate_pass (gate) · G5 passed
+- 2026-12-21T12:15:06.669Z · pr_open → g6_human · pr_opened (human) · https://github.com/SarmistaBarik/banking-app/pull/4 · yes
+- 2026-12-21T12:15:06.969Z · g6_human → done · merged (human) · verified: origin/master 6ddfed5 'Merge pull request #4' contains branch head fb6588d (git merge-base --is-ancestor); human: 'merged the PR to master'
