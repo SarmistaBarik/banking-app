@@ -42,3 +42,21 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | Phase 4 | **Human** | Approved pushing `chore/phase-4-orchestrator` to origin for a PR into `master` | Pending: PR (G6-style), ADR-0009/0010 decision, session restart, live dry run to G2 |
 | 2026-12-21 | Phase 4 | **Human** | **Accepted ADR-0009 (workflow state machine) and ADR-0010 (branching with a remote)**; ADR-0010 supersedes ADR-0006 | ADR-0009/0010 → **Accepted**; ADR-0006 → Superseded; references updated in CLAUDE.md, README, architecture docs |
 | 2026-12-21 | Phase 4 | Orchestrator | Independent PE review fixes (human-requested): C1 hook H2 asks before every state.sh human-decision command and denies shell writes to workflow state/evidence (deny rules before ask rules), grants capped 1–3; M1 review diff from working tree incl. untracked files; M2 per-feature lock; M3 gate exits outside 0/1, crashes and 30-min timeout escalate without a fix loop; M5 only declared ADRs accepted, never in dry run; M4 G2 requires filled sections, no TBD, own story. Redacted a local path in one guard-decisions entry | test-workflow 129 (16 new tests fail on the old code), test-hooks 167, test-gates 42, G0 PASS. Open: ADR-0009 amendment and harness/orchestrator docs (PE), live probe re-run |
+| 2026-12-21 | FEAT-000 | Orchestrator | created: none → requirements | normal: FEAT-000 walking-skeleton |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: requirements → g1_check | product-owner |
+| 2026-12-21 | FEAT-000 | Gate | gate_fail: g1_check → requirements | G1 pre-check failed - see work/FEAT-000-walking-skeleton/gates/G1-1.txt |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: requirements → g1_check | product-owner |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g1_check → g1_human | G1 passed |
+| 2026-12-21 | FEAT-000 | **Human** | approved: g1_human → design | G1: Approve |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: design → g2_check | principal-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g2_check → g2_human | G2 passed |
+| 2026-12-21 | FEAT-000 | **Human** | approved: g2_human → implementation | G2: Approve (G2 design incl. dependencies: Spring Boot parent 3.5.16 + web/validation/actuator/test starters + Boot Maven plugin, JaCoCo 0.8.14, Spotless 2.46.1, google-java-format 1.28.0; ASCII-only identifier letters) |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: implementation → g3 | software-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g3 → acceptance | G3 passed |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: acceptance → g4 | qa-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_fail: g4 → g4 | G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-000-walking-skeleton/gates/G4-1.txt |
+| 2026-12-21 | FEAT-000 | Gate | gate_fail: g4 → acceptance | G4 fix loop 1/3: routed by orchestrator |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: acceptance → g4 | qa-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g4 → review | G4 passed |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: review → g5 | code-reviewer + security-reviewer |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g5 → pr_open | G5 passed |
