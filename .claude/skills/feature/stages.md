@@ -15,7 +15,7 @@ Copy the "may write" column into the brief's CONSTRAINTS so the brief and the ho
 | `g3` | (gate `g3-build.sh`) | | | | exit 0 | `acceptance` (first time) or `g4`; fail → `implementation` (loop ≤ 3) |
 | `acceptance` | `qa-engineer` | story ACs (primary), design, code | `src/test/**/acceptance/**`, `work/<F>/qa-report.md` | `qa-report.md` | STATUS PASS/FAIL and qa-report.md written | `g4` |
 | `g4` | (gate `g4-tests.sh`) | | | | exit 0 | `review`; fail → **you route** (below), loop ≤ 3 |
-| `review` | `code-reviewer` ∥ `security-reviewer` | `work/<F>/changes.diff` (written by `state.sh`), story, design, ADRs, conventions | `work/<F>/review.md` / `work/<F>/security.md` | `review-report.md` | both VERDICTs recorded and both files written | `g5` |
+| `review` | `code-reviewer` ∥ `security-reviewer` | `work/<F>/changes.diff` (written by `state.sh` on entering review: base → working tree, uncommitted and untracked files included), story, design, ADRs, conventions | `work/<F>/review.md` / `work/<F>/security.md` | `review-report.md` | both VERDICTs recorded and both files written | `g5` |
 | `g5` | (gate `g5-review.sh`) | | | | exit 0 | `pr_open` (dry-run: `done`); fail → `implementation` (loop ≤ 3) |
 
 Reviewer iteration: put `Fix loop: <n> / 3 (0 = initial review)` in the review brief, where n is `loops.G5` from `state.sh show`.

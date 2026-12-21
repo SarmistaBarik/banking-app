@@ -21,7 +21,10 @@ You are the **orchestrator** (the main session). You **coordinate; you never bui
 3. **Never substitute agents.** If a role agent is missing or fails to load: `state.sh escalate` and stop.
 4. **Human gates G1, G2, G6 are the human's decision.** Ask explicitly at *that* gate and record the verbatim answer.
    Earlier approvals, "go ahead" for a different step, or your own judgment never count. Anything other than a clear
-   approval is a rejection or a question.
+   approval is a rejection or a question. Every command that records a human decision (`approve`, `reject`, `resume`,
+   `reopen`, `abandon`, `pr`, `merged`, `changes-requested`) triggers a **permission prompt** (hook H2): that prompt is
+   the human's own confirmation. Run it only right after the human answered; if they decline the prompt, nothing is
+   recorded: ask again, never retry another way.
 5. **Gates are run by `state.sh gate`**, never by hand, never "assumed green". Fix loops are capped at 3 per gate;
    `state.sh` enforces the cap and escalates.
 6. Never push without the human's explicit approval for that push, never push to `master`, never merge a PR.
@@ -53,7 +56,8 @@ Repeat until you reach a **stop point**:
 2. Act on the stage kind (details per stage: [stages.md](stages.md); brief skeletons: [briefs.md](briefs.md)):
    - **Agent stage:** write the brief to `work/<F>/briefs/NN-<stage>-<agent>.md`, then call the Agent tool with
      `subagent_type: <agent>` and the prompt *"Your handoff brief is `<path>`. Read it and follow it."*
-     In `review`, call **both** reviewers in one message (parallel).
+     In `review`, call **both** reviewers in one message (parallel); record their results with two `agent-result`
+     calls **one after the other** (`state.sh` runs one command per feature at a time and refuses a second after 15 s).
      Read the return block's first line (`STATUS:` or `VERDICT:`), then
      `state.sh agent-result <F> --agent <agent> --status "<STATUS>" --summary "<one line>" --brief <brief path>`
      (+ `--story-issue` if the PE reports RISKS / STORY ISSUES that need the story changed,

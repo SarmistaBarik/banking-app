@@ -8,8 +8,13 @@
 //   - gate results come from running the gate scripts HERE, never from the orchestrator's say-so
 //   - agent completions require the agent's output file to have been written during the stage
 //   - human approvals (G1, G2) record a hash of the approved artifacts; a later change invalidates them
-//   - fix loops are capped at 3 per gate (G3/G4/G5); a 4th failure escalates to the human
+//   - fix loops are capped at 3 per gate (G3/G4/G5); a 4th failure escalates to the human; a human grant adds 1–3
+//   - a gate that does not honour its contract (exit 0/1: crash, timeout, missing bash) escalates; no loop is used
+//   - one command at a time per feature (lock file), so concurrent calls cannot lose an update
 //   - every transition is appended to work/<F>/log.md and logs/execution-log.md
+// What it CANNOT know is whether a human really gave a decision: commands that record one (approve, reject,
+// resume, reopen, abandon, pr, merged, changes-requested) are put behind a permission prompt by hook H2
+// (guard-shell.sh), and shell writes to state.json and its evidence are blocked there too (ADR-0009 §8).
 // Invoked through scripts/workflow/state.sh. Exit: 0 applied, 1 refused, 2 usage error, 3 invalid state.
 // No dependencies beyond Node.js (a harness prerequisite, ADR-0008). Paths are derived from this file's
 // location only: there are deliberately no environment overrides (tests run a copy in a fixture repo).
@@ -23,6 +28,8 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const GATES_DIR = path.join(ROOT, 'scripts', 'gates');
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, 'state.schema.json'), 'utf8'));
 const MAX_LOOPS = 3;
+const GATE_TIMEOUT_MS = 30 * 60 * 1000;   // a hung gate (e.g. Maven) is a harness problem: escalate, never wait forever
+const LOCK_WAIT_MS = 15 * 1000;           // concurrent commands on one feature wait this long, then are refused
 
 // ---- Transition table ------------------------------------------------------------------------------
 const STAGES = {
@@ -138,8 +145,36 @@ function save(dir, s) {
   const errs = validate(s, SCHEMA);
   if (errs.length) throw new Invalid(`refusing to write an invalid state:\n  ${errs.join('\n  ')}`);
   const f = path.join(dir, 'state.json');
-  fs.writeFileSync(f + '.tmp', JSON.stringify(s, null, 2) + '\n');
-  fs.renameSync(f + '.tmp', f);   // atomic replace: a crash never leaves a half-written state
+  const tmp = `${f}.${process.pid}.tmp`;   // per-process temp name: concurrent writers never share one
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + '\n');
+  fs.renameSync(tmp, f);   // atomic replace: a crash never leaves a half-written state
+}
+
+// One command at a time per feature: load → transition → save runs under an exclusive lock file, so two
+// commands (e.g. both reviewers' agent-result calls) cannot read the same state and lose one update.
+// A lock left by a crashed process is detected by its PID and removed.
+const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+function lock(dir) {
+  const f = path.join(dir, '.state.lock');
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const fd = fs.openSync(f, 'wx');
+      fs.writeSync(fd, `${process.pid} ${now()}\n`);
+      fs.closeSync(fd);
+      return () => { try { fs.unlinkSync(f); } catch { /* already gone */ } };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let holder = NaN, age = 0;
+      try { holder = parseInt(fs.readFileSync(f, 'utf8').split(' ')[0], 10); age = Date.now() - fs.statSync(f).mtimeMs; } catch { continue; }
+      const stale = Number.isInteger(holder) ? !pidAlive(holder) : age > 60 * 1000;
+      if (stale) { try { fs.unlinkSync(f); } catch { /* another process removed it */ } continue; }
+      if (Date.now() > deadline)
+        throw new Refused(`another state.sh command (pid ${holder || '?'}) is still running on ${rel(dir)}. Run state.sh commands one at a time; retry when it has finished`);
+      sleep(100);
+    }
+  }
 }
 
 const oneLine = t => String(t).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').slice(0, 300);
@@ -211,19 +246,26 @@ function escalate(dir, s, reason, actor = 'orchestrator') {
   say('COMMIT', s.mode === 'dry-run' ? 'none (dry-run)' : `chore(${s.feature}): escalation at ${s.stage}`);
 }
 
+// The review diff is taken from the WORKING TREE, not from commits: state.sh prints COMMIT only after the
+// transition, so when review is entered the latest stage's work (e.g. QA's acceptance tests after G4) is not
+// committed yet. Diff = merge-base(base, HEAD) → working tree, plus the full content of untracked files.
+// Workflow bookkeeping (this feature's folder, logs/) is left out: reviewers read story/design by path.
 function writeReviewDiff(dir, s) {
-  const exclude = `:(exclude)${rel(dir)}/changes.diff`;
+  const excl = [`:(exclude)${rel(dir)}`, ':(exclude)logs'];
   const head = (git('rev-parse', 'HEAD') || 'unknown').trim();
-  let diff;
-  if (s.mode === 'normal') diff = git('diff', `${s.base}...HEAD`, '--', '.', exclude);
-  else {
-    diff = git('diff', s.base, '--', '.', exclude);
-    const untracked = git('ls-files', '--others', '--exclude-standard');
-    if (diff !== null && untracked) diff += `\n# Untracked files (not shown above):\n${untracked.split('\n').filter(Boolean).map(f => '#   ' + f).join('\n')}\n`;
+  const mb = (git('merge-base', s.base, 'HEAD') || '').trim();
+  let diff = mb ? git('diff', mb, '--', '.', ...excl) : null;
+  if (diff !== null) {
+    const untracked = (git('ls-files', '--others', '--exclude-standard', '--', '.', ...excl) || '').split('\n').filter(Boolean);
+    for (const f of untracked) {
+      const r = spawnSync('git', ['-C', ROOT, 'diff', '--no-index', '--', '/dev/null', f], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      diff += r.status === 0 || r.status === 1 ? r.stdout : `# untracked file ${f} could not be diffed - reviewers must report this\n`;
+    }
   }
   if (diff === null) diff = '# git diff failed - reviewers must report this as a blocker\n';
-  fs.writeFileSync(path.join(dir, 'changes.diff'), `# ${s.feature} changes for review: ${s.base}...${head} (written by state.sh)\n${diff}`);
-  say('DIFF', `${rel(dir)}/changes.diff (${s.base}...${head.slice(0, 7)})`);
+  const range = `${s.base} (merge-base ${mb.slice(0, 7) || '?'}) → working tree at ${head.slice(0, 7)}, uncommitted and untracked files included`;
+  fs.writeFileSync(path.join(dir, 'changes.diff'), `# ${s.feature} changes for review: ${range} (written by state.sh)\n${diff}`);
+  say('DIFF', `${rel(dir)}/changes.diff (${range})`);
 }
 
 const beyond = (s, stage) => ORDER.indexOf(s.stage) > ORDER.indexOf(stage) && !['abandoned'].includes(s.stage);
@@ -292,7 +334,11 @@ function sendBack(dir, s, g, to, detail) {
 function adrFiles(dir) {
   const design = fs.readFileSync(path.join(dir, 'design.md'), 'utf8');
   const sec = design.split(/^## /m).find(x => /^(\d+\.\s*)?New ADRs/i.test(x)) || '';
-  const ids = [...new Set((sec.match(/ADR-(\d{4})/g) || []).map(x => x.slice(4)))];
+  // An ADR is part of this design only when a line of the section STARTS with its ID (template:
+  // "ADR-NNNN <title> (attached, status Proposed)", optionally as a list item, table row, link or bold).
+  // A mention inside a sentence ("None (follows ADR-0005)", "see ADR-0011 for context") is not a declaration.
+  const declared = /^\s*(?:[-*+]\s+|\d+\.\s+|\|\s*)?(?:\*\*|\[)?ADR-(\d{4})\b/;
+  const ids = [...new Set(sec.split('\n').map(l => declared.exec(l)).filter(Boolean).map(m => m[1]))];
   const adrDir = path.join(ROOT, 'docs', 'adr');
   // Only ADRs still Proposed are part of this approval. An already-accepted ADR merely mentioned there
   // ("None (follows ADR-0005)") is neither flipped nor hashed, so superseding it later can't invalidate this feature.
@@ -433,17 +479,27 @@ const commands = {
     const script = path.join(GATES_DIR, st.script);
     if (!fs.existsSync(script)) throw new Refused(`gate script missing: ${rel(script)}`);
     const args = st.withDir ? [rel(dir)] : [];
-    const r = spawnSync('bash', [script, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    const text = `${r.stdout || ''}${r.stderr || ''}`;
-    const exit = r.status === null ? 1 : r.status;
+    const r = spawnSync('bash', [script, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GATE_TIMEOUT_MS, killSignal: 'SIGKILL' });
+    // Gate contract: exit 0 = PASS, exit 1 = FAIL. Anything else (crash, syntax error, command not found, killed,
+    // timed out, bash missing) is a HARNESS failure: no agent can fix it, so it must not consume a fix loop.
+    let harness = null;
+    if (r.error) harness = r.error.code === 'ETIMEDOUT' ? `timed out after ${GATE_TIMEOUT_MS / 60000} min` : `could not run (${r.error.code || r.error.message})`;
+    else if (r.signal) harness = `killed by ${r.signal}`;
+    else if (r.status !== 0 && r.status !== 1) harness = `exited ${r.status}, outside the gate contract (0 = PASS, 1 = FAIL)`;
+    const exit = Number.isInteger(r.status) ? r.status : -1;
+    const text = `${r.stdout || ''}${r.stderr || ''}${harness ? `\n[harness] gate ${harness}\n` : ''}`;
     const n = gs.checks.length + 1;
     const gdir = path.join(dir, 'gates');
     fs.mkdirSync(gdir, { recursive: true });
     const logFile = path.join(gdir, `${g}-${n}.txt`);
     fs.writeFileSync(logFile, `$ bash ${rel(script)} ${args.join(' ')}\n${text}\nexit ${exit}\n`);
     gs.checks.push({ at: now(), script: st.script, exit, output: text.split('\n').filter(Boolean).slice(-15).join('\n') });
-    say('GATE', `${g} ${exit === 0 ? 'PASS' : 'FAIL'} (exit ${exit}) · output: ${rel(logFile)}`);
-    process.stderr.write(text.split('\n').filter(l => /\[FAIL\]|GATE/.test(l)).join('\n') + '\n');
+    say('GATE', `${g} ${harness ? 'NOT EVALUABLE' : exit === 0 ? 'PASS' : 'FAIL'} (exit ${exit}) · output: ${rel(logFile)}`);
+    process.stderr.write(text.split('\n').filter(l => /\[FAIL\]|GATE|\[harness\]/.test(l)).join('\n') + '\n');
+    if (harness) {
+      gs.result = 'not_evaluable';
+      return escalate(dir, s, `${g} not evaluable: gate script ${harness} - a harness problem, not the agent's; see ${rel(logFile)}`, 'gate');
+    }
     if (exit !== 0 && /not evaluable/i.test(text)) {
       gs.result = 'not_evaluable';
       return escalate(dir, s, `${g} not evaluable (${(text.match(/\[FAIL\][^\n]*/) || [''])[0].trim()}) - an agent cannot fix this`, 'gate');
@@ -487,6 +543,7 @@ const commands = {
     const index = path.join(ROOT, 'docs', 'adr', 'README.md');
     for (const x of adrs) {
       const c = fs.readFileSync(x.file, 'utf8');
+      if (s.mode === 'dry-run') { say('ADR', `ADR-${x.id} stays Proposed (dry run: tracked files are never changed)`); continue; }
       if (/^- \*\*Status:\*\*\s*Proposed/m.test(c)) {
         setStatusLine(x.file, `Accepted (${date}, approved by the human at G2 of ${s.feature})`);
         if (fs.existsSync(index)) {
@@ -540,6 +597,7 @@ const commands = {
     if (a.grant) for (const kv of String(a.grant).split(',')) {
       const m = /^(G[345])=(\d+)$/.exec(kv.trim());
       if (!m) throw new Usage(`--grant G3=1[,G5=1]: bad '${kv}'`);
+      if (+m[2] < 1 || +m[2] > MAX_LOOPS) throw new Usage(`--grant ${m[1]}=${m[2]}: grant 1 to ${MAX_LOOPS} extra loops per human decision`);
       s.loop_grants[m[1]] += +m[2];
     }
     if (ORDER.indexOf(to) <= ORDER.indexOf('g1_human')) { clearApproval(dir, s, 'G2'); clearApproval(dir, s, 'G1'); }
@@ -600,12 +658,15 @@ function parseArgs(argv) {
 
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  let unlock = () => {};
+  let code = 0;
   try {
     if (!cmd || !commands[cmd]) throw new Usage(`commands: ${Object.keys(commands).join(', ')}`);
     const a = parseArgs(rest);
     if (READ_ONLY.includes(cmd)) commands[cmd](a);
     else {
       const dir = resolveDir(a._[0]);
+      unlock = lock(dir);   // held from load to save: no lost updates
       const s = load(dir);
       if (['done', 'abandoned'].includes(s.status)) throw new Refused(`${s.feature} is ${s.status}; no further transitions`);
       checkBranch(s);
@@ -616,13 +677,15 @@ function main() {
       say('STAGE', `${s.stage} [${s.status}]${s.active_loop ? ` · fix loop ${s.loop}/${MAX_LOOPS + s.loop_grants[s.active_loop]} (${s.active_loop})` : ''}`);
     }
     process.stdout.write(out.join('\n') + '\n');
-    process.exit(0);
   } catch (e) {
     if (out.length) process.stdout.write(out.join('\n') + '\n');
-    const [label, code] = e instanceof Refused ? ['REFUSED', 1] : e instanceof Usage ? ['USAGE', 2] : e instanceof Invalid ? ['INVALID STATE', 3] : ['INTERNAL ERROR', 3];
+    const [label, c] = e instanceof Refused ? ['REFUSED', 1] : e instanceof Usage ? ['USAGE', 2] : e instanceof Invalid ? ['INVALID STATE', 3] : ['INTERNAL ERROR', 3];
     process.stderr.write(`${label}: ${e.message}\n`);
-    process.exit(code);
+    code = c;
+  } finally {
+    unlock();   // process.exit() would skip a finally block, so exit only after releasing the lock
   }
+  process.exit(code);
 }
 
 main();

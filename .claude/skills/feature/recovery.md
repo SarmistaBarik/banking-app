@@ -17,7 +17,7 @@ Commit the escalation in normal mode (`chore(<F>): escalation at <stage>`).
 
 | Typical cause | Usual human options |
 |---|---|
-| Gate not evaluable (no Maven, no `pom.xml`) | fix the environment, then resume at the gate |
+| Gate not evaluable (no Maven, no `pom.xml`; or the gate script crashed, exited outside 0/1, timed out after 30 min) | fix the environment or gate, then resume at the gate (no fix loop was used) |
 | Agent BLOCKED / PARTIAL twice / no return block | answer the blocker, resume (re-brief) |
 | SE DESIGN ISSUES | reopen G2 (PE revises design) or resume if the human rules the design fine |
 | Fix-loop cap reached | grant loops, go back to design, or abandon |
@@ -34,6 +34,9 @@ Report the message verbatim to the human. Common ones:
 | `on branch … but … lives on …` | `git switch <branch>` (ask if there are uncommitted changes). |
 | `owned by …, not '…'. Never substitute agents.` | You called the wrong role. Use the owner. |
 | `needs status …` | You skipped a step. Run `state.sh show` and follow `NEXT`. |
+| `another state.sh command … is still running` | Two commands ran at once. Wait for the first to finish, then retry this one. |
+| `--grant …: grant 1 to 3 extra loops` | The human grants at most 3 loops per decision; ask again for more. |
+| `BLOCKED by harness … workflow state` (hook) | You tried to change `state.json` or its evidence outside `state.sh`. Use the `state.sh` command instead. |
 
 `INVALID STATE` (exit 3): `state.json` is corrupt or violates the schema. Do not repair it by hand. Show the error;
 the human may restore it from git (`git checkout -- work/<F>/state.json`).

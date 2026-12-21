@@ -117,18 +117,52 @@ agent_policy() {
 # Evaluated per command segment (split on ; & | newline): the writing command and the protected
 # path must appear in the SAME segment. (Phase 3 finding: whole-command matching asked about
 # "rm -rf work/x; bash scripts/tests/t.sh > out", which touches nothing protected.)
+#
+# Phase 4 (ADR-0009 §8) adds, for the workflow state machine:
+#   deny  shell writes to work/*/state.json and the evidence state.sh writes (log.md, gates/, changes.diff, lock):
+#         redirects, writer commands, sed -i, and any interpreter (node, python, ...) naming such a file
+#   ask   state.sh commands that record a HUMAN decision (approve, reject, resume, reopen, abandon, pr, merged,
+#         changes-requested): the permission prompt is the human's own confirmation, which the orchestrator
+#         cannot supply for itself
+#   ask   git checkout/restore of workflow state (rolling it back would reset fix-loop counts)
+#   ask   shell writes (incl. touch) to role artifacts in work/*/ (story.md, design.md, ...), as guard-files does
+# All deny rules are checked on every segment before any ask rule, so an approvable segment cannot carry a
+# denied one through.
 main_policy() {
   local lc="${CMD,,}"; lc="${lc//\\//}"
   local prot='(claude\.md|\.claude/|scripts/|\.gitattributes|\.gitignore)'
   local redirect=">>?[[:space:]]*[\"']?[^[:space:]]*${prot}"
-  local writer='(^|[[:space:](])(tee|rm|mv|cp|truncate|set-content|add-content|out-file|remove-item|move-item|copy-item|new-item|rename-item)([[:space:]]|$)'
+  local writer='(^|[[:space:](])(tee|rm|mv|cp|truncate|touch|set-content|add-content|out-file|remove-item|move-item|copy-item|new-item|rename-item)([[:space:]]|$)'
   local sed_inplace='(^|[[:space:](])sed[[:space:]].*-i'
-  local seg
-  while IFS= read -r seg; do
+  local interp='(^|[[:space:](/])(node|python[0-9.]*|py|perl|ruby|pwsh|powershell)(\.exe)?([[:space:]]|$)'
+  local wf='work/[^[:space:]]*(state\.json|/log\.md|/changes\.diff|/gates/|\.state\.lock)'
+  local wf_redirect=">>?[[:space:]]*[\"']?[^[:space:]]*${wf}"
+  local artifact='work/[^[:space:]]*/(story|design|implementation-notes|qa-report|review|security)\.md'
+  local art_redirect=">>?[[:space:]]*[\"']?[^[:space:]]*${artifact}"
+  local rollback='(^|[[:space:](])git[[:space:]]+(checkout|restore)([[:space:]]|$)'
+  local decide="(^|[[:space:]/\"'])state\\.(sh|js)[\"']?[[:space:]]+(approve|reject|resume|reopen|abandon|pr|merged|changes-requested)([[:space:]]|$)"
+  local -a segs=(); local seg
+  while IFS= read -r seg; do segs+=("$seg"); done < <(printf '%s\n' "$lc" | tr ';&|' '\n\n\n')
+
+  for seg in "${segs[@]}"; do   # deny pass
+    if [[ $seg =~ $wf_redirect ]] || { [[ $seg =~ $wf ]] && [[ $seg =~ $writer || $seg =~ $sed_inplace || $seg =~ $interp ]]; }; then
+      deny "workflow state and its evidence (work/*/state.json, log.md, gates/, changes.diff) change only through 'bash scripts/workflow/state.sh' (ADR-0009); read them with 'state.sh show <F> [--json]'"
+    fi
+  done
+  for seg in "${segs[@]}"; do   # ask pass
+    if [[ $seg =~ $decide ]]; then
+      ask "this records a HUMAN decision in the workflow state (state.sh ${BASH_REMATCH[3]}). Approve only if you (the human) gave exactly this decision and the --evidence text is your own answer."
+    fi
+    if [[ $seg =~ $rollback && $seg =~ $wf ]]; then
+      ask "this rolls workflow state back with git (fix-loop counts and approvals would revert). Approve only if you (the human) decided this."
+    fi
+    if [[ $seg =~ $art_redirect ]] || { [[ $seg =~ $artifact ]] && [[ $seg =~ $writer || $seg =~ $sed_inplace || $seg =~ $interp ]]; }; then
+      ask "this command appears to write a role agent's artifact in work/; the orchestrator delegates instead. Approve only if you (the human) asked for it."
+    fi
     if [[ $seg =~ $redirect ]] || { [[ $seg =~ $writer || $seg =~ $sed_inplace ]] && [[ $seg =~ $prot ]]; }; then
       ask "this command appears to modify protected harness files. Approve only if you (the human) asked for it."
     fi
-  done < <(printf '%s\n' "$lc" | tr ';&|' '\n\n\n')
+  done
 }
 
 if [[ -n $AGENT ]]; then agent_policy; else main_policy; fi

@@ -21,6 +21,8 @@ case $m in
   pass) echo "  [PASS] fake check"; echo "GATE $n: PASS"; exit 0 ;;
   fail) echo "  [FAIL] fake check failed"; echo "GATE $n: FAIL (1 check(s) failed)"; exit 1 ;;
   ne)   echo "  [FAIL] no pom.xml - project not buildable yet"; echo "GATE $n: FAIL (not evaluable - failing closed)"; exit 1 ;;
+  crash) no_such_command_in_gate; exit 127 ;;
+  exit2) echo "  [FAIL] fake syntax error"; exit 2 ;;
 esac
 EOF
 done
@@ -228,6 +230,61 @@ t 0 "not-evaluable gate → escalated without using a fix loop" --match "not eva
 check "not-evaluable consumed no loop"                                   '[[ $(field $D loops.G3) == 0 && $(field $D gates.G3.result) == not_evaluable ]]'
 t 0 "abandon with the human's decision"                                  -- abandon $D --evidence "dry run finished"
 t 1 "no transitions after abandon"                                       -- resume $D --evidence x
+
+echo; echo "== Phase 4 review fixes: ADR scope (M5), gate contract (M3), grants (C1), review diff (M1), lock (M2)"
+for g in g1-story g2-design g3-build g4-tests g5-review; do gate_mode $g pass; done
+git -C "$R" switch -qc feature/FEAT-003-fix master
+S create --id FEAT-003 --slug fix --title Fix --request "review fixes"; F3=work/FEAT-003-fix
+printf '# ADR-0010: Context\n\n- **Status:** Proposed\n' > "$R/docs/adr/0010-ctx.md"
+printf '# ADR-0012: New\n\n- **Status:** Proposed\n' > "$R/docs/adr/0012-new.md"
+story $F3; S agent-result $F3 --agent product-owner --status DONE; S gate $F3; S approve $F3 --evidence ok
+design $F3 "$(printf 'ADR-0012 New thing (attached, status Proposed)\nThis also relates to ADR-0010, which stays open.')"
+S agent-result $F3 --agent principal-engineer --status DONE; S gate $F3
+t 0 "M5: G2 accepts the ADR the design declares" --match "ADR-0012 → Accepted" -- approve $F3 --evidence ok
+check "M5: an ADR only mentioned in a sentence stays Proposed and is not hashed" "grep -q 'Status:\*\* Proposed$' docs/adr/0010-ctx.md && ! grep -q '0010-ctx.md' $F3/state.json"
+
+mkdir -p "$R/src/main"; echo 'class Committed {}' > "$R/src/main/Committed.java"; echo 'class App {}' > "$R/src/main/App.java"
+write $F3 implementation-notes.md; S agent-result $F3 --agent software-engineer --status DONE
+gate_mode g3-build crash
+t 0 "M3: a crashing gate (exit 127) escalates as not evaluable" --match "not evaluable: gate script exited 127" -- gate $F3
+check "M3: the crash used no fix loop and was not sent to the agent" '[[ $(field $F3 loops.G3) == 0 && $(field $F3 gates.G3.result) == not_evaluable && $(field $F3 status) == escalated && $(field $F3 stage) == g3 ]]'
+t 2 "C1: a grant above 3 loops is refused" --match "grant 1 to 3"   -- resume $F3 --evidence "x" --grant G3=500
+t 2 "C1: a zero grant is refused"                                    -- resume $F3 --evidence "x" --grant G3=0
+check "C1: refused grants changed nothing"                           '[[ $(field $F3 loop_grants.G3) == 0 ]]'
+gate_mode g3-build exit2; S resume $F3 --evidence "gate fixed"
+t 0 "M3: exit 2 is outside the gate contract → not evaluable" --match "exited 2, outside the gate contract" -- gate $F3
+gate_mode g3-build pass; S resume $F3 --evidence "gate fixed again"
+t 0 "G3 PASS after the harness fix → acceptance" --match "STAGE: acceptance" -- gate $F3
+git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm "feat(FEAT-003): implementation"
+echo 'class App { int uncommitted; }' > "$R/src/main/App.java"
+mkdir -p "$R/src/test/acceptance"; echo 'class FixAcceptanceTest {}' > "$R/src/test/acceptance/FixAcceptanceTest.java"
+write $F3 qa-report.md; S agent-result $F3 --agent qa-engineer --status PASS
+t 0 "G4 PASS → review (QA's work not committed yet)" --match "uncommitted and untracked files included" -- gate $F3
+check "M1: changes.diff has the untracked acceptance test's content"  "grep -q '^+class FixAcceptanceTest' $F3/changes.diff"
+check "M1: changes.diff has uncommitted edits to tracked files"       "grep -q '^+class App { int uncommitted; }' $F3/changes.diff"
+check "M1: changes.diff has committed changes since the base"         "grep -q '^+class Committed' $F3/changes.diff"
+check "M1: workflow bookkeeping (feature folder, logs/) is left out"  "! grep -qE '^diff --git a/($F3|logs)/' $F3/changes.diff"
+
+write $F3 review.md; write $F3 security.md
+(cd "$R" && { bash scripts/workflow/state.sh agent-result $F3 --agent code-reviewer --status APPROVE >/dev/null 2>&1 &
+              bash scripts/workflow/state.sh agent-result $F3 --agent security-reviewer --status APPROVE >/dev/null 2>&1 &
+              bash scripts/workflow/state.sh agent-result $F3 --agent code-reviewer --status APPROVE >/dev/null 2>&1 & wait; })
+check "M2: parallel reviewer results are all kept (no lost update) → g5" '[[ $(field $F3 stage) == g5 && $(node -e "console.log(require(\"./$F3/state.json\").runs.filter(r=>r.stage===\"review\").length)") -ge 2 ]]'
+check "M2: no lock or temp file left behind"                         "[[ ! -e $F3/.state.lock ]] && ! ls $F3/state.json.*.tmp >/dev/null 2>&1"
+echo "999999 2026-01-01T00:00:00Z" > "$R/$F3/.state.lock"
+t 0 "M2: a lock left by a crashed process (dead PID) is cleared"    -- escalate $F3 --reason "lock test"
+node -e 'require("fs").writeFileSync(process.argv[1], process.pid + " held\n"); setTimeout(() => {}, 30000)' "$R/$F3/.state.lock" & HOLDER=$!
+sleep 1
+t 1 "M2: while another command holds the lock, a command waits, then is refused" --match "still running" -- resume $F3 --evidence "continue"
+kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; rm -f "$R/$F3/.state.lock"
+t 0 "M2: works again once the lock is released"                     -- resume $F3 --evidence "continue"
+
+printf '# ADR-0013: Dry\n\n- **Status:** Proposed\n' > "$R/docs/adr/0013-dry.md"
+S create --id DRYRUN-002 --slug adr --title A --request r; D2=work/DRYRUN-002-adr
+story $D2; S agent-result $D2 --agent product-owner --status DONE; S gate $D2; S approve $D2 --evidence ok
+design $D2 "ADR-0013 Dry decision"; S agent-result $D2 --agent principal-engineer --status DONE; S gate $D2
+t 0 "M5: dry-run G2 approval never changes tracked ADR files" --match "ADR-0013 stays Proposed" -- approve $D2 --evidence ok
+check "M5: the dry-run ADR is still Proposed in file and index"      "grep -q 'Status:\*\* Proposed$' docs/adr/0013-dry.md"
 
 echo; echo "== logs"
 check "dry runs leave the tracked execution log untouched (tree stays clean)" "! grep -q 'DRYRUN-001' logs/execution-log.md && grep -q 'abandoned' $D/log.md"

@@ -66,7 +66,7 @@ echo; echo "== G2 design pre-check"
 design() { # dir  [sed-expression applied to a complete design]
   mkdir -p "$1"; {
     echo "# FEAT-900 Design: Demo"; echo; echo "- **Status:** Awaiting approval (G2)"
-    echo "- **Implements:** \`work/FEAT-900-demo/story.md\` (approved 2026-12-21)"; echo
+    echo "- **Implements:** \`work/$(basename "$1")/story.md\` (approved 2026-12-21)"; echo
     for s in "1. Summary" "2. API contract" "3. Domain model changes" "4. Component changes by layer" "5. Error handling" \
              "6. Concurrency and consistency" "7. Security considerations" "8. Test strategy"; do echo "## $s"; echo; echo "Filled in."; echo; done
     echo "## 9. Task breakdown (for Software Engineer)"; echo; echo "1. [ ] Write a failing test for BR-1"; echo
@@ -79,8 +79,17 @@ mkdir -p "$TMP/g2tpl"; cp "$ROOT/docs/templates/design.md" "$TMP/g2tpl/design.md
 expect fail "unedited template" --reason "placeholders|no tasks"                                                          bash "$G/g2-design.sh" "$TMP/g2tpl"
 design "$TMP/g2sec" '/^## 6\. Concurrency/d';             expect fail "section missing" --reason "missing sections: 'Concurrency'"     bash "$G/g2-design.sh" "$TMP/g2sec"
 design "$TMP/g2task" 's/^1\. \[ \] Write.*$//';           expect fail "empty task breakdown" --reason "no tasks"         bash "$G/g2-design.sh" "$TMP/g2task"
-design "$TMP/g2dep" '/^None$/d';                          expect fail "dependency/ADR sections left empty" --reason "New dependencies' section is empty" bash "$G/g2-design.sh" "$TMP/g2dep"
+design "$TMP/g2dep" '/^None$/d';                          expect fail "dependency/ADR sections left empty" --reason "empty sections.*'New dependencies' 'New ADRs'" bash "$G/g2-design.sh" "$TMP/g2dep"
 design "$TMP/g2impl" '/Implements:/d';                    expect fail "story reference missing" --reason "Implements"    bash "$G/g2-design.sh" "$TMP/g2impl"
+# Phase 4 review M4: a hollow design must not pass
+design "$TMP/g2empty" '/^## 6\. Concurrency/{n;n;d}';     expect fail "a required section left empty" --reason "empty sections.*Concurrency" bash "$G/g2-design.sh" "$TMP/g2empty"
+design "$TMP/g2comp" '/^## 4\. Component/,/^Filled/d';    expect fail "'Component changes' section missing" --reason "Component changes" bash "$G/g2-design.sh" "$TMP/g2comp"
+design "$TMP/g2tbd" 's/^## 5\. Error handling$/&\nTBD/';  expect fail "TBD marker left in the design" --reason "unfinished markers" bash "$G/g2-design.sh" "$TMP/g2tbd"
+design "$TMP/g2deptbd" '0,/^None$/s//we will see/';        expect fail "dependencies neither 'None' nor listed" --reason "New dependencies' must say" bash "$G/g2-design.sh" "$TMP/g2deptbd"
+design "$TMP/g2dep1" '0,/^None$/s//- org.example:lib:1.0, needed for X/'; expect pass "a listed dependency is accepted"  bash "$G/g2-design.sh" "$TMP/g2dep1"
+design "$TMP/g2adr" '$!{/^## 11/{n;n;s/^None$/See ADR-0005 for context/}}'; expect fail "ADR section that only mentions an ADR" --reason "New ADRs' must say" bash "$G/g2-design.sh" "$TMP/g2adr"
+design "$TMP/g2adr1" '$!{/^## 11/{n;n;s/^None$/ADR-0011 Event sourcing (attached, status Proposed)/}}'; expect pass "a declared new ADR is accepted" bash "$G/g2-design.sh" "$TMP/g2adr1"
+design "$TMP/g2other" 's#work/g2other/story.md#work/FEAT-999-other/story.md#'; expect fail "design names another feature's story" --reason "names another story" bash "$G/g2-design.sh" "$TMP/g2other"
 expect fail "missing design (fail closed)" --reason "not evaluable"                                                       bash "$G/g2-design.sh" "$TMP/nope"
 
 echo; echo "== G4 acceptance gate (--no-build, fixture reports)"

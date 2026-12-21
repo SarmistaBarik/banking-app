@@ -24,6 +24,10 @@ Thumbs.db
 # --- Logs from the running app (the agent execution log in logs/ IS tracked) ---
 *.log
 
+# --- Workflow state machine: transient lock and temp files (scripts/workflow/state.js) ---
+work/*/.state.lock
+work/*/state.json.*.tmp
+
 # --- Agent dry runs: throwaway artifacts are never committed ---
 work/DRYRUN-*/
 src/**/dryrun/
