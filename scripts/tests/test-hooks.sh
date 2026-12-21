@@ -206,6 +206,35 @@ expect allow guard-shell "main: rm -rf work/x; bash scripts/tests/t.sh > out (wr
 expect ask   guard-shell "main: git status; rm .claude/agents/x.md (same segment still caught)" \
                                                                          "$(B - 'git status; rm .claude/agents/x.md')"
 expect ask   guard-shell "main: cat x | tee CLAUDE.md"                  "$(B - 'cat x | tee CLAUDE.md')"
+echo "-- main session, workflow state (Phase 4 review C1, ADR-0009 §8)"
+expect deny  guard-shell "main: sed -i on state.json"                   "$(B - 'sed -i s/g1_human/g5/ work/FEAT-001-x/state.json')"
+expect deny  guard-shell "main: node rewrites state.json"               "$(B - "node -e \"require('fs').writeFileSync('work/FEAT-001-x/state.json','{}')\"")"
+expect deny  guard-shell "main: python rewrites state.json"             "$(B - "python -c \"open('work/FEAT-001-x/state.json','w')\"")"
+expect deny  guard-shell "main: redirect into state.json"               "$(B - 'echo {} > work/FEAT-001-x/state.json')"
+expect deny  guard-shell "main: append to the feature log.md"           "$(B - 'echo x >> work/FEAT-001-x/log.md')"
+expect deny  guard-shell "main: rm a gate log"                          "$(B - 'rm work/FEAT-001-x/gates/G3-1.txt')"
+expect deny  guard-shell "main: cp over changes.diff"                   "$(B - 'cp /tmp/x work/FEAT-001-x/changes.diff')"
+expect deny  guard-shell "main: remove the state lock"                  "$(B - 'rm work/FEAT-001-x/.state.lock')"
+expect deny  guard-shell "main: PowerShell Set-Content on state.json"   "$(B - 'Set-Content work/FEAT-001-x/state.json "{}"' PowerShell)"
+expect deny  guard-shell "main: approvable segment cannot carry a denied one" \
+                                                                         "$(B - 'bash scripts/workflow/state.sh approve work/FEAT-001-x --evidence ok; sed -i s/a/b/ work/FEAT-001-x/state.json')"
+expect allow guard-shell "main: cat state.json (read)"                  "$(B - 'cat work/FEAT-001-x/state.json')"
+expect allow guard-shell "main: git add work/F/ (commit after a stage)" "$(B - 'git add work/FEAT-001-x/ logs/ && git status --short')"
+expect allow guard-shell "main: state.sh show"                          "$(B - 'bash scripts/workflow/state.sh show work/FEAT-001-x')"
+expect allow guard-shell "main: state.sh gate"                          "$(B - 'bash scripts/workflow/state.sh gate work/FEAT-001-x')"
+expect allow guard-shell "main: state.sh agent-result"                  "$(B - 'bash scripts/workflow/state.sh agent-result work/FEAT-001-x --agent product-owner --status DONE')"
+expect allow guard-shell "main: state.sh route (orchestrator judgment)" "$(B - 'bash scripts/workflow/state.sh route work/FEAT-001-x --to acceptance')"
+expect allow guard-shell "main: state.sh escalate"                      "$(B - 'bash scripts/workflow/state.sh escalate work/FEAT-001-x --reason x')"
+for c in approve reject resume reopen abandon pr merged changes-requested; do
+  expect ask guard-shell "main: state.sh $c records a human decision → ask" "$(B - "bash scripts/workflow/state.sh $c work/FEAT-001-x --evidence \"yes\"")"
+done
+expect ask   guard-shell "main: ./state.sh approve after cd"            "$(B - 'cd scripts/workflow && ./state.sh approve ../../work/FEAT-001-x --evidence ok')"
+expect ask   guard-shell "main: node state.js approve"                  "$(B - 'node scripts/workflow/state.js approve work/FEAT-001-x --evidence ok')"
+expect ask   guard-shell "main: git checkout rolls state.json back"     "$(B - 'git checkout -- work/FEAT-001-x/state.json')"
+expect ask   guard-shell "main: git restore rolls state.json back"      "$(B - 'git restore work/FEAT-001-x/state.json')"
+expect ask   guard-shell "main: touch story.md (fakes agent freshness)" "$(B - 'touch work/FEAT-001-x/story.md')"
+expect ask   guard-shell "main: redirect into design.md"                "$(B - 'echo x > work/FEAT-001-x/design.md')"
+expect allow guard-shell "main: cat story.md"                           "$(B - 'cat work/FEAT-001-x/story.md')"
 expect deny  guard-shell "empty command"                                "$(B software-engineer '   ')"
 
 echo
