@@ -14,3 +14,15 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T12:53:02.847Z · implementation: software-engineer returned DONE · 2 guard block(s) · Money, balance endpoint, sample accounts, atomic update, handler fixes; 94 tests green
 - 2026-12-21T12:53:02.847Z · implementation → g3 · agents_done (agent) · software-engineer
 - 2026-12-21T12:53:39.718Z · g3 → acceptance · gate_pass (gate) · G3 passed
+- 2026-12-21T12:59:29.414Z · acceptance: qa-engineer returned FAIL · 2 guard block(s) · 14/14 ACs pass; D-1: actuator health sub-path 404s not problem+json (design §8 R-5)
+- 2026-12-21T12:59:29.415Z · acceptance → g4 · agents_done (agent) · qa-engineer
+- 2026-12-21T13:00:11.970Z · g4 → g4 · gate_fail (gate) · G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-001-balance/gates/G4-1.txt
+- 2026-12-21T13:00:24.031Z · g4 → implementation · gate_fail (gate) · G4 fix loop 1/3: routed by orchestrator
+- 2026-12-21T13:02:54.645Z · implementation: software-engineer returned DONE · 2 guard block(s) · D-1 fixed via UnknownHealthPathFilter; 114 tests green
+- 2026-12-21T13:02:54.646Z · implementation → g3 · agents_done (agent) · software-engineer
+- 2026-12-21T13:03:50.837Z · g3 → g4 · gate_pass (gate) · G3 passed
+- 2026-12-21T13:04:56.278Z · g4 → g4 · gate_fail (gate) · G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-001-balance/gates/G4-2.txt
+- 2026-12-21T13:05:05.201Z · g4 → acceptance · gate_fail (gate) · G4 fix loop 2/3: routed by orchestrator
+- 2026-12-21T13:06:31.554Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · Re-verified: 114 tests green, D-1 fixed, 14/14 ACs, line 98%
+- 2026-12-21T13:06:31.555Z · acceptance → g4 · agents_done (agent) · qa-engineer
+- 2026-12-21T13:07:46.259Z · g4 → review · gate_pass (gate) · G4 passed

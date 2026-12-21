@@ -1,0 +1,1672 @@
+# FEAT-001 changes for review: master (merge-base 6ddfed5) → working tree at 0147f6c, uncommitted and untracked files included (written by state.sh)
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9be0c3f..de912e5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ Java 17 / Spring Boot 3 / Maven REST API: **deposit**, **withdraw**, **check bal
+ The real goal is exploring **agentic software development**: an orchestrator coordinating
+ specialised agents through a gated SDLC, with human approval for important decisions.
+ 
+-**Current phase:** 4 (Orchestrator). No application code yet. See the roadmap in
++**Current phase:** 6 (Features). Phase 5 walking skeleton merged (FEAT-000, PR #4). See the roadmap in
+ `docs/architecture/agentic-architecture.md` §10.
+ 
+ ## Project map
+diff --git a/docs/adr/0011-money-value-object-and-json-amounts.md b/docs/adr/0011-money-value-object-and-json-amounts.md
+new file mode 100644
+index 0000000..465030b
+--- /dev/null
++++ b/docs/adr/0011-money-value-object-and-json-amounts.md
+@@ -0,0 +1,62 @@
++# ADR-0011: Money value object and string amounts in the API
++
++- **Status:** Accepted (2026-12-21, approved by the human at G2 of FEAT-001)
++- **Date:** 2026-12-21
++- **Deciders:** Human (project owner), drafted by the Principal Engineer agent (FEAT-001 design)
++
++## Context
++
++FEAT-001 (check balance) is the first feature that shows money. FEAT-002 (deposit) and FEAT-003 (withdraw) will accept and change it.
++The business rules fix the policy (`docs/requirements/business-rules.md`):
++
++- BR-9: one currency, EUR, stated with every amount, always exactly 2 decimal places.
++- BR-10: an amount with more than 2 decimal places is rejected, never rounded.
++- BR-13: a balance never goes below zero. BR-14: deposit and withdrawal amounts are strictly positive.
++- BR-15/16: no upper limits.
++
++Conventions §3 require `BigDecimal` inside a `Money` value object but leave its shape open. Two choices affect all three features
++and every API client, so they are costly to change later:
++
++1. How `Money` normalises scale and equality inside the domain.
++2. How an amount is written in JSON. A JSON number such as `100.00` is usually parsed by clients into a binary double, which
++   drops the trailing zeros (`100`) and cannot represent most decimal fractions exactly. That conflicts with BR-9.
++
++## Decision
++
++**Domain.** `com.banking.app.domain.Money` is a `record Money(BigDecimal amount)`:
++
++- The compact constructor rejects `null`, negative values and values with more than 2 decimal places by throwing the domain
++  exception `InvalidAmountException` (fixed message, never containing the value). It never rounds.
++- Every accepted value is normalised with `setScale(2, RoundingMode.UNNECESSARY)`. Because every instance has scale 2,
++  the record's `equals`/`hashCode` (which use `BigDecimal.equals`) agree with numeric equality.
++- The currency is the constant `Money.CURRENCY = "EUR"`. There is no currency field and no conversion (BR-9). A second currency
++  would need a new ADR.
++- Construction from `String` (`Money.of("100.00")`) or `Money.zero()`; never from `double`.
++- Arithmetic is exact `BigDecimal` addition and subtraction (`plus`, `minus`). A result below zero violates the invariant and is
++  rejected, so no `Money` can ever represent a negative balance (BR-13 holds at the type level as defence in depth).
++- No maximum (BR-15/16): `BigDecimal` is unbounded.
++
++**API.** Every monetary amount in a JSON response is a **string** with exactly 2 decimal places, next to a separate `currency`
++property, for example `{"amount":"100.00","currency":"EUR"}`. The string is `amount.toPlainString()` (never scientific notation).
++The request format for amounts (FEAT-002/003) is decided in those designs; it should use the same string form unless the design
++records a reason not to.
++
++## Consequences
++
++- **+** BR-9 is visible on the wire: `"0.00"` and `"100.00"` reach every client exactly as stated, whatever its JSON library does with numbers.
++- **+** One type enforces scale, sign and "never round" for all three features; tests target one class.
++- **+** Value equality is simple and correct (`Money.of("2.0").equals(Money.of("2.00"))` is `true`).
++- **−** Clients must parse a string to compute with the amount. That is the norm for financial APIs and acceptable here.
++- **−** `Money` rejects negative values, so a future feature that needs signed amounts (e.g. a ledger of debits) needs a new type or a new ADR.
++- **Follow-up:** FEAT-002 decides the request syntax (e.g. a boundary pattern such as `^[0-9]+(\.[0-9]{1,2})?$`) and maps
++  `InvalidAmountException` to an HTTP error. FEAT-002's Product Owner should confirm whether `10.500` (trailing zero beyond 2 places)
++  counts as "more than 2 decimal places"; this ADR treats it as rejected (strict reading of BR-10).
++
++## Alternatives considered
++
++- **JSON number** (`"amount": 100.00`): idiomatic, but the 2 decimal places are lost in most clients and doubles are inexact. Rejected (BR-9).
++- **Minor units as an integer** (`"amountCents": 10000`): exact and compact, but BR-9 states amounts with 2 decimals; clients would
++  have to reformat. Rejected for readability in a kata.
++- **`java.util.Currency` field or a JSR 354 (Moneta) dependency:** supports many currencies, which BR-9 rules out; a dependency
++  for no benefit. Rejected.
++- **Allow negative `Money`, enforce BR-13 only in `Account`:** more general, but speculative; the domain has no negative amounts.
+diff --git a/docs/adr/README.md b/docs/adr/README.md
+index 70abf52..00bfe09 100644
+--- a/docs/adr/README.md
++++ b/docs/adr/README.md
+@@ -19,3 +19,4 @@ Owner: the **Principal Engineer** agent drafts; the **human** approves (gate G2)
+ | [0008](0008-node-json-helper-for-hooks.md) | Node.js JSON helper for hook scripts | Accepted (with conditions) |
+ | [0009](0009-workflow-state-machine-for-orchestration.md) | Workflow state machine for orchestration | Accepted |
+ | [0010](0010-branching-and-merge-strategy-with-remote.md) | Branching and merge strategy with a remote | Accepted |
++| [0011](0011-money-value-object-and-json-amounts.md) | Money value object and string amounts in the API | Accepted |
+\ No newline at end of file
+diff --git a/docs/requirements/business-rules.md b/docs/requirements/business-rules.md
+new file mode 100644
+index 0000000..74518f9
+--- /dev/null
++++ b/docs/requirements/business-rules.md
+@@ -0,0 +1,48 @@
++# Business rules (Phase 6: balance, deposit, withdraw)
++
++- **Owner:** Product Owner agent
++- **Status:** Awaiting approval (G1, with FEAT-001)
++- **Date:** 2026-12-21
++
++Stories reference these rules by ID and do not copy them. Rules BR-1 to BR-5 come from the accepted FEAT-000 story.
++Rules BR-6 to BR-9 restate what the three feature requests already imply. BR-9 to BR-17 incorporate the human's
++answers Q1 to Q9 (all "Accept", 2026-12-21). Anything not yet decided by the human would be listed under
++"Open questions" and is **not** a rule until answered.
++
++## Rules
++
++| ID | Rule | Source |
++|---|---|---|
++| BR-1 | A request for an account identifier that does not belong to any account is reported as "not found". It is never reported as a service failure and never returns or affects another account. | FEAT-000 |
++| BR-2 | An account identifier is 1 to 64 characters of letters, digits and hyphens. A request with an identifier that breaks this format is rejected as invalid, which is a different outcome from "not found". Identifiers are case-sensitive (`acc-1` and `ACC-1` are different accounts). | FEAT-000 |
++| BR-3 | The service reports its own health and discloses nothing beyond whether it is up. | FEAT-000 |
++| BR-4 | An account lookup returns only the identifier and changes nothing. | FEAT-000 |
++| BR-5 | When something unexpected goes wrong, or a request cannot be understood, the customer receives a clear, generic explanation that never exposes internal details. | FEAT-000 |
++| BR-6 | Checking a balance is read-only. It reports the current balance of exactly the requested account and changes nothing, so repeating it gives the same answer until a deposit or withdrawal occurs. | FEAT-001 |
++| BR-7 | The balance of an account always equals the net of all deposits and withdrawals that were accepted for it (plus its opening balance, see BR-11). Nothing else changes it. | FEAT-001/002/003 |
++| BR-8 | A deposit or withdrawal that is rejected, for any reason, leaves the account balance exactly as it was and is reported to the customer as rejected. | FEAT-002/003 |
++| BR-9 | Every monetary amount shown to or accepted from a customer is stated with its currency, which is always EUR, and with exactly 2 decimal places (e.g. 0.00). There is a single currency and no conversion. | FEAT-001/002/003 (Q1, Q2) |
++| BR-10 | An amount accepted from a customer with more than 2 decimal places is rejected, never rounded. | FEAT-002/003 (Q2) |
++| BR-11 | Accounts cannot be created through the service in this phase. The service starts with a small fixed set of sample accounts, some with a zero balance and some with a positive balance. Account creation is a later, separate feature. | FEAT-001/002/003 (Q3) |
++| BR-12 | There is no authentication or ownership check in this phase: any client may use any account. This is a known limitation, to be addressed by a later feature before any real use. | FEAT-001/002/003 (Q4) |
++| BR-13 | A balance never goes below zero (no overdraft). | FEAT-003 (Q5) |
++| BR-14 | A deposit or withdrawal amount must be strictly greater than zero. Zero, negative and non-numeric amounts are rejected. | FEAT-002/003 (Q6) |
++| BR-15 | There is no maximum amount for a single deposit. | FEAT-002 (Q7) |
++| BR-16 | There is no maximum amount for a single withdrawal and no daily limit; the only limit is the available balance (BR-13). | FEAT-003 (Q8) |
++| BR-17 | Withdrawing exactly the full balance is allowed and leaves the balance at zero. | FEAT-003 (Q9) |
++
++## Open questions
++
++All questions were answered "Accept" by the human on 2026-12-21, meaning the Product Owner's recommendation was adopted. Each answer is now a rule (see the BR column below). No unanswered questions remain.
++
++| # | Question | Needed by | Answer (human) | Rule |
++|---|---|---|---|---|
++| Q1 | Currency: does the service handle one currency or several? | 001, 002, 003 | Accept: a single currency (EUR), stated with every amount, no conversion. | BR-9 |
++| Q2 | Amount precision and rounding: how many decimal places, and what happens to more? | 001, 002, 003 | Accept: exactly 2 decimal places; balances always shown with 2 places; amounts with more places are rejected, never rounded. | BR-9, BR-10 |
++| Q3 | How do accounts come to exist, and what is the opening balance? | 001, 002, 003 | Accept: account creation is a later feature; for Phase 6 the service starts with a small fixed set of sample accounts (some zero, some positive). | BR-11 |
++| Q4 | Who may see a balance (security finding S-2 of FEAT-000)? | 001 (and 002, 003) | Accept: no authentication or ownership checks for this kata, recorded as a known limitation, with a later feature before any real use. | BR-12 |
++| Q5 | Overdraft: may a balance ever go below zero? | 003 | Accept: no, a balance never goes below zero. | BR-13 |
++| Q6 | What amounts are valid for a deposit or withdrawal? | 002, 003 | Accept: only amounts strictly greater than zero; zero, negative and non-numeric amounts are rejected. | BR-14 |
++| Q7 | Is there a maximum amount for a single deposit? | 002 | Accept: no maximum single deposit. | BR-15 |
++| Q8 | Is there a maximum for a single withdrawal or a daily limit? | 003 | Accept: no withdrawal maximum beyond the available balance. | BR-16 |
++| Q9 | Withdrawing the exact full balance: allowed? | 003 | Accept: allowed, leaving zero. | BR-17 |
+diff --git a/src/main/java/com/banking/app/api/AccountController.java b/src/main/java/com/banking/app/api/AccountController.java
+index ccb9dcb..a0d04a7 100644
+--- a/src/main/java/com/banking/app/api/AccountController.java
++++ b/src/main/java/com/banking/app/api/AccountController.java
+@@ -3,6 +3,8 @@ package com.banking.app.api;
+ import com.banking.app.application.AccountQueryService;
+ import com.banking.app.domain.AccountId;
+ import jakarta.validation.constraints.Pattern;
++import org.springframework.http.CacheControl;
++import org.springframework.http.ResponseEntity;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestMapping;
+@@ -23,4 +25,12 @@ public class AccountController {
+   public AccountResponse getAccount(@PathVariable @Pattern(regexp = AccountId.FORMAT) String id) {
+     return AccountResponse.from(service.getAccount(new AccountId(id)));
+   }
++
++  @GetMapping("/{id}/balance")
++  public ResponseEntity<BalanceResponse> getBalance(
++      @PathVariable @Pattern(regexp = AccountId.FORMAT) String id) {
++    return ResponseEntity.ok()
++        .cacheControl(CacheControl.noStore())
++        .body(BalanceResponse.from(service.getAccount(new AccountId(id))));
++  }
+ }
+diff --git a/src/main/java/com/banking/app/api/ApiExceptionHandler.java b/src/main/java/com/banking/app/api/ApiExceptionHandler.java
+index 59f0e36..c9d5ed3 100644
+--- a/src/main/java/com/banking/app/api/ApiExceptionHandler.java
++++ b/src/main/java/com/banking/app/api/ApiExceptionHandler.java
+@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
+ import org.springframework.web.context.request.WebRequest;
+ import org.springframework.web.method.annotation.HandlerMethodValidationException;
+ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
++import org.springframework.web.util.DisconnectedClientHelper;
+ 
+ /** Maps every failure to a Problem Details body with a fixed, generic detail (BR-5). */
+ @RestControllerAdvice
+@@ -41,6 +42,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+ 
+   @ExceptionHandler(Exception.class)
+   ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
++    if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
++      LOG.debug("Client disconnected while the response was written");
++      return null;
++    }
+     LOG.error("Unexpected error while handling request", ex);
+     return problem(HttpStatus.INTERNAL_SERVER_ERROR, UNEXPECTED_DETAIL);
+   }
+@@ -51,8 +56,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+       HttpHeaders headers,
+       HttpStatusCode status,
+       WebRequest request) {
++    boolean onlyId =
++        ex.getParameterValidationResults().stream()
++            .allMatch(r -> "id".equals(r.getMethodParameter().getParameterName()));
+     ProblemDetail body =
+-        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, INVALID_ID_DETAIL);
++        ProblemDetail.forStatusAndDetail(
++            HttpStatus.BAD_REQUEST, onlyId ? INVALID_ID_DETAIL : GENERIC_DETAIL);
+     return ResponseEntity.status(HttpStatus.BAD_REQUEST).headers(headers).body(body);
+   }
+ 
+@@ -67,6 +76,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+         super.handleExceptionInternal(ex, body, headers, statusCode, request);
+     if (response.getBody() instanceof ProblemDetail problem) {
+       problem.setDetail(fixedDetail(statusCode));
++      problem.setProperties(null);
++    }
++    if (statusCode.is5xxServerError()) {
++      LOG.error("Unexpected framework error while handling request", ex);
+     }
+     return response;
+   }
+diff --git a/src/main/java/com/banking/app/api/BalanceResponse.java b/src/main/java/com/banking/app/api/BalanceResponse.java
+new file mode 100644
+index 0000000..592117a
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/BalanceResponse.java
+@@ -0,0 +1,14 @@
++package com.banking.app.api;
++
++import com.banking.app.domain.Account;
++
++/** Response body for a balance check. The amount is a 2-decimal string (ADR-0011). */
++public record BalanceResponse(String accountId, String amount, String currency) {
++
++  static BalanceResponse from(Account account) {
++    return new BalanceResponse(
++        account.id().value(),
++        account.balance().amount().toPlainString(),
++        account.balance().currency());
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/Account.java b/src/main/java/com/banking/app/domain/Account.java
+index 9645b72..691d896 100644
+--- a/src/main/java/com/banking/app/domain/Account.java
++++ b/src/main/java/com/banking/app/domain/Account.java
+@@ -2,10 +2,20 @@ package com.banking.app.domain;
+ 
+ import java.util.Objects;
+ 
+-/** A bank account. For now it only has an identity. */
+-public record Account(AccountId id) {
++/** A bank account: an identity and a balance. */
++public record Account(AccountId id, Money balance) {
+ 
+   public Account {
+     Objects.requireNonNull(id, "id");
++    Objects.requireNonNull(balance, "balance");
++  }
++
++  /** An account with a zero balance. */
++  public Account(AccountId id) {
++    this(id, Money.zero());
++  }
++
++  public Account withBalance(Money newBalance) {
++    return new Account(id, newBalance);
+   }
+ }
+diff --git a/src/main/java/com/banking/app/domain/AccountRepository.java b/src/main/java/com/banking/app/domain/AccountRepository.java
+index 99b4d75..91443d4 100644
+--- a/src/main/java/com/banking/app/domain/AccountRepository.java
++++ b/src/main/java/com/banking/app/domain/AccountRepository.java
+@@ -1,11 +1,32 @@
+ package com.banking.app.domain;
+ 
+ import java.util.Optional;
++import java.util.function.UnaryOperator;
+ 
+ /** Port for storing and finding accounts. */
+ public interface AccountRepository {
+ 
+   Optional<Account> findById(AccountId id);
+ 
++  /**
++   * Insert or replace. <b>Never</b> use it for read-modify-write of an existing account: use {@link
++   * #update}.
++   */
+   Account save(Account account);
++
++  /**
++   * Atomically changes one account.
++   *
++   * <ol>
++   *   <li>Atomic per account: {@code change} receives the current account and its result is stored,
++   *       with no other update of that account in between.
++   *   <li>Returns the stored result, or empty (without calling {@code change}) when the account
++   *       does not exist.
++   *   <li>If {@code change} throws, nothing is stored and the exception propagates.
++   *   <li>{@code change} must return a non-null account with the same id, otherwise {@link
++   *       IllegalStateException} is thrown and nothing is stored.
++   *   <li>{@code change} must be fast, side-effect-free and must not call the repository.
++   * </ol>
++   */
++  Optional<Account> update(AccountId id, UnaryOperator<Account> change);
+ }
+diff --git a/src/main/java/com/banking/app/domain/InvalidAmountException.java b/src/main/java/com/banking/app/domain/InvalidAmountException.java
+new file mode 100644
+index 0000000..d10d885
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/InvalidAmountException.java
+@@ -0,0 +1,11 @@
++package com.banking.app.domain;
++
++/**
++ * Thrown when an amount is negative, malformed or has too many decimals. Never carries the value.
++ */
++public class InvalidAmountException extends RuntimeException {
++
++  public InvalidAmountException() {
++    super("Amount must be zero or positive with at most 2 decimal places.");
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/Money.java b/src/main/java/com/banking/app/domain/Money.java
+new file mode 100644
+index 0000000..7d2cfd0
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/Money.java
+@@ -0,0 +1,44 @@
++package com.banking.app.domain;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++
++/** A non-negative EUR amount with exactly 2 decimals. Never rounds (ADR-0011). */
++public record Money(BigDecimal amount) {
++
++  public static final String CURRENCY = "EUR";
++
++  public Money {
++    if (amount == null || amount.signum() < 0 || amount.scale() > 2) {
++      throw new InvalidAmountException();
++    }
++    amount = amount.setScale(2, RoundingMode.UNNECESSARY);
++  }
++
++  public static Money of(String value) {
++    if (value == null) {
++      throw new InvalidAmountException();
++    }
++    try {
++      return new Money(new BigDecimal(value));
++    } catch (NumberFormatException e) {
++      throw new InvalidAmountException();
++    }
++  }
++
++  public static Money zero() {
++    return new Money(BigDecimal.ZERO);
++  }
++
++  public Money plus(Money other) {
++    return new Money(amount.add(other.amount));
++  }
++
++  public Money minus(Money other) {
++    return new Money(amount.subtract(other.amount));
++  }
++
++  public String currency() {
++    return CURRENCY;
++  }
++}
+diff --git a/src/main/java/com/banking/app/infrastructure/InMemoryAccountRepository.java b/src/main/java/com/banking/app/infrastructure/InMemoryAccountRepository.java
+index 94d9cfd..7b1b23b 100644
+--- a/src/main/java/com/banking/app/infrastructure/InMemoryAccountRepository.java
++++ b/src/main/java/com/banking/app/infrastructure/InMemoryAccountRepository.java
+@@ -3,17 +3,31 @@ package com.banking.app.infrastructure;
+ import com.banking.app.domain.Account;
+ import com.banking.app.domain.AccountId;
+ import com.banking.app.domain.AccountRepository;
++import java.util.Collection;
+ import java.util.Optional;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ConcurrentMap;
++import java.util.function.UnaryOperator;
+ import org.springframework.stereotype.Repository;
+ 
+-/** In-memory, thread-safe account store (ADR-0005). Starts empty. */
++/** In-memory, thread-safe account store (ADR-0005). Starts with the sample accounts. */
+ @Repository
+ public class InMemoryAccountRepository implements AccountRepository {
+ 
+   private final ConcurrentMap<AccountId, Account> accounts = new ConcurrentHashMap<>();
+ 
++  public InMemoryAccountRepository() {
++    this(SampleAccounts.all());
++  }
++
++  public InMemoryAccountRepository(Collection<Account> initial) {
++    for (Account account : initial) {
++      if (accounts.putIfAbsent(account.id(), account) != null) {
++        throw new IllegalArgumentException("Duplicate account identifier");
++      }
++    }
++  }
++
+   @Override
+   public Optional<Account> findById(AccountId id) {
+     return Optional.ofNullable(accounts.get(id));
+@@ -24,4 +38,17 @@ public class InMemoryAccountRepository implements AccountRepository {
+     accounts.put(account.id(), account);
+     return account;
+   }
++
++  @Override
++  public Optional<Account> update(AccountId id, UnaryOperator<Account> change) {
++    return Optional.ofNullable(
++        accounts.computeIfPresent(id, (key, current) -> checked(key, change.apply(current))));
++  }
++
++  private static Account checked(AccountId id, Account result) {
++    if (result == null || !result.id().equals(id)) {
++      throw new IllegalStateException("The change must return an account with the same id");
++    }
++    return result;
++  }
+ }
+diff --git a/src/main/java/com/banking/app/infrastructure/SampleAccounts.java b/src/main/java/com/banking/app/infrastructure/SampleAccounts.java
+new file mode 100644
+index 0000000..4009ee0
+--- /dev/null
++++ b/src/main/java/com/banking/app/infrastructure/SampleAccounts.java
+@@ -0,0 +1,19 @@
++package com.banking.app.infrastructure;
++
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Money;
++import java.util.List;
++
++/** The fixed sample accounts the service starts with (BR-11). */
++final class SampleAccounts {
++
++  private SampleAccounts() {}
++
++  static List<Account> all() {
++    return List.of(
++        new Account(new AccountId("ACC-0"), Money.of("0.00")),
++        new Account(new AccountId("ACC-1"), Money.of("100.00")),
++        new Account(new AccountId("ACC-2"), Money.of("250.50")));
++  }
++}
+diff --git a/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
+index eaf4744..71265ee 100644
+--- a/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
+@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
+ import com.banking.app.domain.Account;
+ import com.banking.app.domain.AccountId;
+ import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Money;
++import java.net.URI;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.DisplayName;
+ import org.junit.jupiter.api.Test;
+@@ -30,7 +32,6 @@ class AccountLookupAcceptanceTest {
+ 
+   @BeforeEach
+   void seed() {
+-    repository.save(new Account(new AccountId("ACC-1")));
+     repository.save(new Account(new AccountId(LONG_ID)));
+     repository.save(new Account(new AccountId("7")));
+   }
+@@ -67,7 +68,7 @@ class AccountLookupAcceptanceTest {
+       assertThat(again).isEqualTo(first);
+     }
+     assertThat(repository.findById(new AccountId("ACC-1")))
+-        .contains(new Account(new AccountId("ACC-1")));
++        .contains(new Account(new AccountId("ACC-1"), Money.of("100.00")));
+   }
+ 
+   @Test
+@@ -95,12 +96,11 @@ class AccountLookupAcceptanceTest {
+   @Test
+   @DisplayName("AC-9: identifier with a disallowed character is rejected as invalid")
+   void ac9_disallowedCharacterRejected() throws Exception {
+-    for (String bad : new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%2F1"}) {
+-      MvcResult result = mvc.perform(get("/accounts/" + bad)).andReturn();
+-      assertThat(result.getResponse().getStatus()).as(bad).isIn(400, 404);
+-      if (!bad.equals("AC%2F1")) {
+-        assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
+-      }
++    for (String bad :
++        new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%5F1", "AC%2F1"}) {
++      MvcResult result = mvc.perform(get(URI.create("/accounts/" + bad))).andReturn();
++      // AC%2F1 is an encoded slash: Tomcat/Spring treat it as a path-level rejection (observed)
++      assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
+       assertThat(result.getResponse().getContentAsString())
+           .as(bad)
+           .doesNotContain("com.banking", "Exception", "trace");
+diff --git a/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
+index 2bac346..5cc72c6 100644
+--- a/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
+@@ -51,7 +51,11 @@ class ApplicationStartupAcceptanceTest {
+       ResponseEntity<String> response = rest.getForEntity(path, String.class);
+       String body = String.valueOf(response.getBody());
+       if (path.startsWith("/actuator/health/")) {
+-        // health sub-paths must not disclose component details either
++        // health sub-paths must not disclose component details either, and are plain 404 problems
++        assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.NOT_FOUND);
++        assertThat(String.valueOf(response.getHeaders().getContentType()))
++            .as(path)
++            .startsWith("application/problem+json");
+         assertThat(body).doesNotContain("components", "details", "diskSpace", "ping");
+         continue;
+       }
+@@ -92,7 +96,8 @@ class ApplicationStartupAcceptanceTest {
+   @Test
+   @DisplayName("AC-9: edge - real HTTP percent-encoded invalid id is 400 not 404")
+   void ac9_edge_realHttpInvalidId() {
+-    ResponseEntity<String> response = rest.getForEntity("/accounts/AC%5F1", String.class);
++    ResponseEntity<String> response =
++        rest.getForEntity(java.net.URI.create("/accounts/AC%5F1"), String.class);
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+     assertThat(response.getBody()).contains("The account identifier is invalid");
+   }
+diff --git a/src/test/java/com/banking/app/acceptance/ErrorHandlingAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/ErrorHandlingAcceptanceTest.java
+index f12682a..2b6f943 100644
+--- a/src/test/java/com/banking/app/acceptance/ErrorHandlingAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/ErrorHandlingAcceptanceTest.java
+@@ -9,10 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+ 
+-import com.banking.app.domain.Account;
+-import com.banking.app.domain.AccountId;
+-import com.banking.app.domain.AccountRepository;
+-import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.DisplayName;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+@@ -27,12 +23,6 @@ import org.springframework.test.web.servlet.MvcResult;
+ class ErrorHandlingAcceptanceTest {
+ 
+   @Autowired private MockMvc mvc;
+-  @Autowired private AccountRepository repository;
+-
+-  @BeforeEach
+-  void seed() {
+-    repository.save(new Account(new AccountId("ACC-1")));
+-  }
+ 
+   @Test
+   @DisplayName("AC-12: unknown address is reported as not existing, generically")
+@@ -67,8 +57,9 @@ class ErrorHandlingAcceptanceTest {
+   void ac12_edge_otherMethods() throws Exception {
+     mvc.perform(post("/accounts/ACC-1")).andExpect(status().isMethodNotAllowed());
+     mvc.perform(put("/accounts/ACC-1")).andExpect(status().isMethodNotAllowed());
+-    int collection = mvc.perform(post("/accounts")).andReturn().getResponse().getStatus();
+-    assertThat(collection).isIn(404, 405);
++    mvc.perform(post("/accounts"))
++        .andExpect(status().isNotFound())
++        .andExpect(jsonPath("$.detail").value("The requested resource does not exist."));
+   }
+ 
+   @Test
+diff --git a/src/test/java/com/banking/app/acceptance/UnexpectedFailureAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/UnexpectedFailureAcceptanceTest.java
+index fe1bdc3..e5795e8 100644
+--- a/src/test/java/com/banking/app/acceptance/UnexpectedFailureAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/UnexpectedFailureAcceptanceTest.java
+@@ -51,6 +51,30 @@ class UnexpectedFailureAcceptanceTest {
+             "exception");
+   }
+ 
++  @Test
++  @DisplayName("FEAT-001 AC-12: unexpected failure during a balance check does not leak internals")
++  void feat001Ac12_balanceFailureDoesNotLeak() throws Exception {
++    when(service.getAccount(any(AccountId.class)))
++        .thenThrow(new IllegalStateException("secret-internal-text com.banking.app.Internal"));
++
++    MvcResult result =
++        mvc.perform(get("/accounts/ACC-1/balance"))
++            .andExpect(status().isInternalServerError())
++            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
++            .andExpect(jsonPath("$.detail").value("An unexpected error occurred."))
++            .andReturn();
++    assertThat(result.getResponse().getContentAsString())
++        .doesNotContain(
++            "secret-internal-text",
++            "IllegalStateException",
++            "com.banking",
++            "at ",
++            "trace",
++            "exception",
++            "amount",
++            "currency");
++  }
++
+   @Test
+   @DisplayName("AC-13: edge - an Error-free RuntimeException with null message is also generic")
+   void ac13_edge_nullMessage() throws Exception {
+diff --git a/src/test/java/com/banking/app/api/AccountControllerTest.java b/src/test/java/com/banking/app/api/AccountControllerTest.java
+index 7a22b5e..f40d194 100644
+--- a/src/test/java/com/banking/app/api/AccountControllerTest.java
++++ b/src/test/java/com/banking/app/api/AccountControllerTest.java
+@@ -1,13 +1,19 @@
+ package com.banking.app.api;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
+ import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.when;
+ 
+ import com.banking.app.application.AccountQueryService;
+ import com.banking.app.domain.Account;
+ import com.banking.app.domain.AccountId;
++import com.banking.app.domain.AccountNotFoundException;
++import com.banking.app.domain.Money;
+ import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpHeaders;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
+ 
+ class AccountControllerTest {
+ 
+@@ -20,4 +26,22 @@ class AccountControllerTest {
+     when(service.getAccount(id)).thenReturn(new Account(id));
+     assertThat(controller.getAccount("ACC-1")).isEqualTo(new AccountResponse("ACC-1"));
+   }
++
++  @Test
++  void shouldDelegateMapAndDisableCaching_whenGetBalance() {
++    AccountId id = new AccountId("ACC-1");
++    when(service.getAccount(id)).thenReturn(new Account(id, Money.of("100.00")));
++    ResponseEntity<BalanceResponse> response = controller.getBalance("ACC-1");
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
++    assertThat(response.getBody()).isEqualTo(new BalanceResponse("ACC-1", "100.00", "EUR"));
++    assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).contains("no-store");
++  }
++
++  @Test
++  void shouldPropagateNotFound_whenGetBalanceOfUnknownAccount() {
++    AccountId id = new AccountId("NOPE");
++    when(service.getAccount(id)).thenThrow(new AccountNotFoundException(id));
++    assertThatThrownBy(() -> controller.getBalance("NOPE"))
++        .isInstanceOf(AccountNotFoundException.class);
++  }
+ }
+diff --git a/src/test/java/com/banking/app/api/AccountResponseTest.java b/src/test/java/com/banking/app/api/AccountResponseTest.java
+index 873dbaf..0d60614 100644
+--- a/src/test/java/com/banking/app/api/AccountResponseTest.java
++++ b/src/test/java/com/banking/app/api/AccountResponseTest.java
+@@ -14,7 +14,7 @@ class AccountResponseTest {
+   }
+ 
+   @Test
+-  void shouldHaveExactlyOneComponent() {
++  void shouldExposeOnlyIdentifier_whenInspected() {
+     assertThat(AccountResponse.class.getRecordComponents()).hasSize(1);
+   }
+ }
+diff --git a/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java b/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
+index 084d0e5..794da11 100644
+--- a/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
++++ b/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
+@@ -1,11 +1,19 @@
+ package com.banking.app.api;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
+ 
+ import com.banking.app.domain.AccountId;
+ import com.banking.app.domain.AccountNotFoundException;
+ import com.banking.app.domain.InvalidAccountIdException;
++import java.io.IOException;
++import java.util.List;
+ import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.springframework.boot.test.system.CapturedOutput;
++import org.springframework.boot.test.system.OutputCaptureExtension;
++import org.springframework.core.MethodParameter;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.HttpMethod;
+ import org.springframework.http.HttpStatus;
+@@ -18,6 +26,7 @@ import org.springframework.web.context.request.ServletWebRequest;
+ import org.springframework.web.method.annotation.HandlerMethodValidationException;
+ import org.springframework.web.servlet.resource.NoResourceFoundException;
+ 
++@ExtendWith(OutputCaptureExtension.class)
+ class ApiExceptionHandlerTest {
+ 
+   private final ApiExceptionHandler handler = new ApiExceptionHandler();
+@@ -29,6 +38,24 @@ class ApiExceptionHandlerTest {
+     return (ProblemDetail) response.getBody();
+   }
+ 
++  private static HandlerMethodValidationException validationOn(String... parameterNames) {
++    HandlerMethodValidationException ex = mock(HandlerMethodValidationException.class);
++    List<org.springframework.validation.method.ParameterValidationResult> results =
++        java.util.Arrays.stream(parameterNames)
++            .map(
++                name -> {
++                  MethodParameter parameter = mock(MethodParameter.class);
++                  when(parameter.getParameterName()).thenReturn(name);
++                  var result =
++                      mock(org.springframework.validation.method.ParameterValidationResult.class);
++                  when(result.getMethodParameter()).thenReturn(parameter);
++                  return result;
++                })
++            .toList();
++    when(ex.getParameterValidationResults()).thenReturn(results);
++    return ex;
++  }
++
+   @Test
+   void shouldReturn404FixedDetail_whenAccountNotFound() {
+     ResponseEntity<ProblemDetail> response =
+@@ -54,6 +81,14 @@ class ApiExceptionHandlerTest {
+     assertThat(response.getBody().toString()).doesNotContain("secret-internal-text");
+   }
+ 
++  @Test
++  void shouldReturnNullWithoutErrorLog_whenClientDisconnected(CapturedOutput output) {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleUnexpected(new IOException("Broken pipe"));
++    assertThat(response).isNull();
++    assertThat(output.getAll()).doesNotContain("ERROR");
++  }
++
+   @Test
+   void shouldReplaceDetail_when404FromSpring() throws Exception {
+     NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.GET, "does-not-exist");
+@@ -73,7 +108,7 @@ class ApiExceptionHandlerTest {
+   }
+ 
+   @Test
+-  void shouldUseGenericDetail_whenOther4xx() throws Exception {
++  void shouldUseGenericDetail_whenOther4xx() {
+     ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "internal text");
+     ResponseEntity<Object> response =
+         handler.handleExceptionInternal(
+@@ -86,7 +121,7 @@ class ApiExceptionHandlerTest {
+   }
+ 
+   @Test
+-  void shouldKeepNonProblemBody_whenHandledInternally() throws Exception {
++  void shouldKeepNonProblemBody_whenHandledInternally() {
+     ResponseEntity<Object> response =
+         handler.handleExceptionInternal(
+             new IllegalArgumentException("x"),
+@@ -98,13 +133,55 @@ class ApiExceptionHandlerTest {
+   }
+ 
+   @Test
+-  void shouldReturn400IdentifierDetail_whenMethodValidationFails() {
+-    HandlerMethodValidationException ex =
+-        org.mockito.Mockito.mock(HandlerMethodValidationException.class);
++  void shouldFixDetailClearPropertiesAndLogOnce_when500FromFramework(CapturedOutput output) {
++    ProblemDetail pd =
++        ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "internal text");
++    pd.setProperty("leak", "secret");
++    ResponseEntity<Object> response =
++        handler.handleExceptionInternal(
++            new IllegalStateException("boom"),
++            pd,
++            new HttpHeaders(),
++            HttpStatus.INTERNAL_SERVER_ERROR,
++            request);
++    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.UNEXPECTED_DETAIL);
++    assertThat(body(response).getProperties()).isNull();
++    assertThat(output.getAll()).contains("Unexpected framework error while handling request");
++    assertThat(output.getAll().split("Unexpected framework error while handling request", -1))
++        .hasSize(2);
++  }
++
++  @Test
++  void shouldUseGenericDetail_when503FromFramework() {
++    ProblemDetail pd =
++        ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "internal text");
++    ResponseEntity<Object> response =
++        handler.handleExceptionInternal(
++            new IllegalStateException("boom"),
++            pd,
++            new HttpHeaders(),
++            HttpStatus.SERVICE_UNAVAILABLE,
++            request);
++    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++  }
++
++  @Test
++  void shouldReturn400IdentifierDetail_whenValidationFailsOnId() {
+     HttpStatusCode status = HttpStatus.BAD_REQUEST;
+     ResponseEntity<Object> response =
+-        handler.handleHandlerMethodValidationException(ex, new HttpHeaders(), status, request);
++        handler.handleHandlerMethodValidationException(
++            validationOn("id"), new HttpHeaders(), status, request);
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+     assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.INVALID_ID_DETAIL);
+   }
++
++  @Test
++  void shouldReturnGenericDetail_whenValidationFailsOnAnotherParameter() {
++    HttpStatusCode status = HttpStatus.BAD_REQUEST;
++    ResponseEntity<Object> response =
++        handler.handleHandlerMethodValidationException(
++            validationOn("id", "amount"), new HttpHeaders(), status, request);
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
++    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++  }
+ }
+diff --git a/src/test/java/com/banking/app/api/BalanceResponseTest.java b/src/test/java/com/banking/app/api/BalanceResponseTest.java
+new file mode 100644
+index 0000000..88ec251
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/BalanceResponseTest.java
+@@ -0,0 +1,29 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Money;
++import org.junit.jupiter.api.Test;
++
++class BalanceResponseTest {
++
++  @Test
++  void shouldMapIdAmountAndCurrency_whenFromAccount() {
++    BalanceResponse response =
++        BalanceResponse.from(new Account(new AccountId("ACC-1"), Money.of("100")));
++    assertThat(response).isEqualTo(new BalanceResponse("ACC-1", "100.00", "EUR"));
++  }
++
++  @Test
++  void shouldShowTwoZeroDecimals_whenBalanceIsZero() {
++    assertThat(BalanceResponse.from(new Account(new AccountId("ACC-0"))).amount())
++        .isEqualTo("0.00");
++  }
++
++  @Test
++  void shouldExposeExactlyThreeComponents_whenInspected() {
++    assertThat(BalanceResponse.class.getRecordComponents()).hasSize(3);
++  }
++}
+diff --git a/src/test/java/com/banking/app/domain/AccountTest.java b/src/test/java/com/banking/app/domain/AccountTest.java
+index 7b8b31c..d060fc1 100644
+--- a/src/test/java/com/banking/app/domain/AccountTest.java
++++ b/src/test/java/com/banking/app/domain/AccountTest.java
+@@ -7,13 +7,37 @@ import org.junit.jupiter.api.Test;
+ 
+ class AccountTest {
+ 
++  private final AccountId id = new AccountId("A1");
++
+   @Test
+   void shouldReject_whenIdIsNull() {
++    assertThatThrownBy(() -> new Account(null, Money.zero()))
++        .isInstanceOf(NullPointerException.class);
+     assertThatThrownBy(() -> new Account(null)).isInstanceOf(NullPointerException.class);
+   }
+ 
+   @Test
+-  void shouldBeEqual_whenIdsEqual() {
+-    assertThat(new Account(new AccountId("A1"))).isEqualTo(new Account(new AccountId("A1")));
++  void shouldReject_whenBalanceIsNull() {
++    assertThatThrownBy(() -> new Account(id, null)).isInstanceOf(NullPointerException.class);
++  }
++
++  @Test
++  void shouldHaveZeroBalance_whenCreatedWithIdOnly() {
++    assertThat(new Account(id).balance()).isEqualTo(Money.of("0.00"));
++  }
++
++  @Test
++  void shouldReturnNewAccount_whenWithBalance() {
++    Account original = new Account(id, Money.of("1.00"));
++    Account changed = original.withBalance(Money.of("2.00"));
++    assertThat(changed.id()).isEqualTo(id);
++    assertThat(changed.balance()).isEqualTo(Money.of("2.00"));
++    assertThat(original.balance()).isEqualTo(Money.of("1.00"));
++  }
++
++  @Test
++  void shouldBeEqual_whenIdAndBalanceEqual() {
++    assertThat(new Account(id, Money.of("1.00"))).isEqualTo(new Account(id, Money.of("1.0")));
++    assertThat(new Account(id, Money.of("1.00"))).isNotEqualTo(new Account(id, Money.of("2.00")));
+   }
+ }
+diff --git a/src/test/java/com/banking/app/domain/MoneyTest.java b/src/test/java/com/banking/app/domain/MoneyTest.java
+new file mode 100644
+index 0000000..46827c3
+--- /dev/null
++++ b/src/test/java/com/banking/app/domain/MoneyTest.java
+@@ -0,0 +1,77 @@
++package com.banking.app.domain;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++import java.math.BigDecimal;
++import org.junit.jupiter.api.Test;
++
++class MoneyTest {
++
++  @Test
++  void shouldNormaliseToTwoDecimals_whenParsed() {
++    assertThat(Money.of("100.00").amount().toPlainString()).isEqualTo("100.00");
++    assertThat(Money.of("100").amount().toPlainString()).isEqualTo("100.00");
++    assertThat(Money.of("100.5").amount().toPlainString()).isEqualTo("100.50");
++    assertThat(Money.of("100.5").amount().scale()).isEqualTo(2);
++  }
++
++  @Test
++  void shouldBeZeroWithTwoDecimals_whenZero() {
++    assertThat(Money.zero().amount().toPlainString()).isEqualTo("0.00");
++  }
++
++  @Test
++  void shouldRejectWithoutRounding_whenMoreThanTwoDecimals() {
++    assertThatThrownBy(() -> Money.of("1.005")).isInstanceOf(InvalidAmountException.class);
++  }
++
++  @Test
++  void shouldReject_whenNegative() {
++    assertThatThrownBy(() -> Money.of("-0.01")).isInstanceOf(InvalidAmountException.class);
++  }
++
++  @Test
++  void shouldReject_whenNullOrUnparsable() {
++    assertThatThrownBy(() -> Money.of(null)).isInstanceOf(InvalidAmountException.class);
++    assertThatThrownBy(() -> Money.of("abc")).isInstanceOf(InvalidAmountException.class);
++    assertThatThrownBy(() -> new Money(null)).isInstanceOf(InvalidAmountException.class);
++  }
++
++  @Test
++  void shouldNotLeakInput_whenRejected() {
++    assertThatThrownBy(() -> Money.of("secret-abc"))
++        .hasMessage("Amount must be zero or positive with at most 2 decimal places.")
++        .hasMessageNotContaining("secret");
++  }
++
++  @Test
++  void shouldBeEqual_whenNumericallyEqual() {
++    assertThat(Money.of("2.0")).isEqualTo(Money.of("2.00"));
++    assertThat(Money.of("2.0")).hasSameHashCodeAs(Money.of("2.00"));
++  }
++
++  @Test
++  void shouldAddAndSubtractExactly() {
++    assertThat(Money.of("0.10").plus(Money.of("0.20"))).isEqualTo(Money.of("0.30"));
++    assertThat(Money.of("100.00").plus(Money.of("50.00")).minus(Money.of("30.00")))
++        .isEqualTo(Money.of("120.00"));
++  }
++
++  @Test
++  void shouldReject_whenSubtractionGoesNegative() {
++    assertThatThrownBy(() -> Money.of("1.00").minus(Money.of("1.01")))
++        .isInstanceOf(InvalidAmountException.class);
++  }
++
++  @Test
++  void shouldReportEuro() {
++    assertThat(Money.zero().currency()).isEqualTo("EUR");
++  }
++
++  @Test
++  void shouldAcceptVeryLargeValue() {
++    String big = "123456789012345678901234567890.12";
++    assertThat(Money.of(big).amount()).isEqualTo(new BigDecimal(big));
++  }
++}
+diff --git a/src/test/java/com/banking/app/infrastructure/InMemoryAccountRepositoryTest.java b/src/test/java/com/banking/app/infrastructure/InMemoryAccountRepositoryTest.java
+index e8d5ee2..28df1bc 100644
+--- a/src/test/java/com/banking/app/infrastructure/InMemoryAccountRepositoryTest.java
++++ b/src/test/java/com/banking/app/infrastructure/InMemoryAccountRepositoryTest.java
+@@ -1,9 +1,12 @@
+ package com.banking.app.infrastructure;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
+ 
+ import com.banking.app.domain.Account;
+ import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Money;
++import java.math.BigDecimal;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.concurrent.CountDownLatch;
+@@ -11,30 +14,179 @@ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
+ import java.util.concurrent.Future;
+ import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
+ import org.junit.jupiter.api.Test;
+ 
+ class InMemoryAccountRepositoryTest {
+ 
+-  private final InMemoryAccountRepository repository = new InMemoryAccountRepository();
++  private static final AccountId ACC = new AccountId("ACC-1");
++
++  private final InMemoryAccountRepository repository = new InMemoryAccountRepository(List.of());
++
++  private static Account account(String balance) {
++    return new Account(ACC, Money.of(balance));
++  }
++
++  @Test
++  void shouldBeEmpty_whenCreatedWithNoAccounts() {
++    assertThat(repository.findById(ACC)).isEmpty();
++  }
++
++  @Test
++  void shouldStoreGivenAccounts_whenCreatedWithCollection() {
++    InMemoryAccountRepository seeded = new InMemoryAccountRepository(List.of(account("5.00")));
++    assertThat(seeded.findById(ACC)).contains(account("5.00"));
++  }
+ 
+   @Test
+-  void shouldBeEmpty_whenCreated() {
+-    assertThat(repository.findById(new AccountId("ACC-1"))).isEmpty();
++  void shouldRejectDuplicateIds_whenCreatedWithCollection() {
++    List<Account> duplicates = List.of(account("1.00"), account("2.00"));
++    assertThatThrownBy(() -> new InMemoryAccountRepository(duplicates))
++        .isInstanceOf(IllegalArgumentException.class);
+   }
+ 
+   @Test
+   void shouldFindAccount_whenSaved() {
+-    Account account = new Account(new AccountId("ACC-1"));
++    Account account = new Account(ACC);
+     assertThat(repository.save(account)).isEqualTo(account);
+     assertThat(repository.findById(account.id())).contains(account);
+   }
+ 
+   @Test
+   void shouldNotFind_whenCaseDiffers() {
+-    repository.save(new Account(new AccountId("ACC-1")));
++    repository.save(new Account(ACC));
+     assertThat(repository.findById(new AccountId("acc-1"))).isEmpty();
+   }
+ 
++  @Test
++  void shouldStoreAndReturnResult_whenUpdatingExisting() {
++    repository.save(account("1.00"));
++    assertThat(repository.update(ACC, a -> a.withBalance(Money.of("7.00"))))
++        .contains(account("7.00"));
++    assertThat(repository.findById(ACC)).contains(account("7.00"));
++  }
++
++  @Test
++  void shouldReturnEmptyWithoutCalling_whenUpdatingAbsent() {
++    AtomicBoolean called = new AtomicBoolean();
++    assertThat(
++            repository.update(
++                ACC,
++                a -> {
++                  called.set(true);
++                  return a;
++                }))
++        .isEmpty();
++    assertThat(called).isFalse();
++    assertThat(repository.findById(ACC)).isEmpty();
++  }
++
++  @Test
++  void shouldKeepAccountAndPropagate_whenChangeThrows() {
++    repository.save(account("1.00"));
++    assertThatThrownBy(
++            () ->
++                repository.update(
++                    ACC,
++                    a -> {
++                      throw new IllegalArgumentException("boom");
++                    }))
++        .isInstanceOf(IllegalArgumentException.class);
++    assertThat(repository.findById(ACC)).contains(account("1.00"));
++  }
++
++  @Test
++  void shouldKeepAccount_whenChangeReturnsNull() {
++    repository.save(account("1.00"));
++    assertThatThrownBy(() -> repository.update(ACC, a -> null))
++        .isInstanceOf(IllegalStateException.class);
++    assertThat(repository.findById(ACC)).contains(account("1.00"));
++  }
++
++  @Test
++  void shouldKeepAccount_whenChangeReturnsOtherId() {
++    repository.save(account("1.00"));
++    assertThatThrownBy(
++            () -> repository.update(ACC, a -> new Account(new AccountId("OTHER"), a.balance())))
++        .isInstanceOf(IllegalStateException.class);
++    assertThat(repository.findById(ACC)).contains(account("1.00"));
++    assertThat(repository.findById(new AccountId("OTHER"))).isEmpty();
++  }
++
++  @Test
++  void shouldLoseNoUpdate_whenUpdatedConcurrently() throws Exception {
++    repository.save(account("0.00"));
++    int threads = 8;
++    int perThread = 500;
++    ExecutorService pool = Executors.newFixedThreadPool(threads);
++    CountDownLatch start = new CountDownLatch(1);
++    List<Future<?>> futures = new ArrayList<>();
++    for (int t = 0; t < threads; t++) {
++      futures.add(
++          pool.submit(
++              () -> {
++                start.await();
++                for (int i = 0; i < perThread; i++) {
++                  repository.update(ACC, a -> a.withBalance(a.balance().plus(Money.of("0.01"))));
++                }
++                return null;
++              }));
++    }
++    start.countDown();
++    for (Future<?> f : futures) {
++      f.get(30, TimeUnit.SECONDS);
++    }
++    pool.shutdown();
++    assertThat(repository.findById(ACC)).contains(account("40.00"));
++  }
++
++  @Test
++  void shouldNeverSeeTornBalance_whenReadingDuringUpdates() throws Exception {
++    repository.save(account("0.00"));
++    int writers = 4;
++    int perWriter = 500;
++    ExecutorService pool = Executors.newFixedThreadPool(writers + 2);
++    CountDownLatch start = new CountDownLatch(1);
++    AtomicBoolean done = new AtomicBoolean();
++    List<Future<?>> writerFutures = new ArrayList<>();
++    for (int t = 0; t < writers; t++) {
++      writerFutures.add(
++          pool.submit(
++              () -> {
++                start.await();
++                for (int i = 0; i < perWriter; i++) {
++                  repository.update(ACC, a -> a.withBalance(a.balance().plus(Money.of("0.01"))));
++                }
++                return null;
++              }));
++    }
++    List<Future<?>> readerFutures = new ArrayList<>();
++    for (int r = 0; r < 2; r++) {
++      readerFutures.add(
++          pool.submit(
++              () -> {
++                start.await();
++                BigDecimal max = new BigDecimal("20.00");
++                while (!done.get()) {
++                  BigDecimal seen = repository.findById(ACC).orElseThrow().balance().amount();
++                  assertThat(seen).isBetween(BigDecimal.ZERO, max);
++                  assertThat(seen.scale()).isEqualTo(2);
++                }
++                return null;
++              }));
++    }
++    start.countDown();
++    for (Future<?> f : writerFutures) {
++      f.get(30, TimeUnit.SECONDS);
++    }
++    done.set(true);
++    for (Future<?> f : readerFutures) {
++      f.get(30, TimeUnit.SECONDS);
++    }
++    pool.shutdown();
++    assertThat(repository.findById(ACC)).contains(account("20.00"));
++  }
++
+   @Test
+   void shouldStoreAll_whenSavedConcurrently() throws Exception {
+     int threads = 8;
+diff --git a/src/test/java/com/banking/app/infrastructure/SampleAccountsTest.java b/src/test/java/com/banking/app/infrastructure/SampleAccountsTest.java
+new file mode 100644
+index 0000000..7e52f7c
+--- /dev/null
++++ b/src/test/java/com/banking/app/infrastructure/SampleAccountsTest.java
+@@ -0,0 +1,33 @@
++package com.banking.app.infrastructure;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Money;
++import org.junit.jupiter.api.Test;
++
++class SampleAccountsTest {
++
++  @Test
++  void shouldListExactlyTheThreeSampleAccounts() {
++    assertThat(SampleAccounts.all())
++        .containsExactly(
++            new Account(new AccountId("ACC-0"), Money.of("0.00")),
++            new Account(new AccountId("ACC-1"), Money.of("100.00")),
++            new Account(new AccountId("ACC-2"), Money.of("250.50")));
++  }
++
++  @Test
++  void shouldSeedSamplesOnly_whenCreatedWithDefaultConstructor() {
++    InMemoryAccountRepository repository = new InMemoryAccountRepository();
++    assertThat(repository.findById(new AccountId("ACC-0")))
++        .contains(new Account(new AccountId("ACC-0"), Money.of("0.00")));
++    assertThat(repository.findById(new AccountId("ACC-1")))
++        .contains(new Account(new AccountId("ACC-1"), Money.of("100.00")));
++    assertThat(repository.findById(new AccountId("ACC-2")))
++        .contains(new Account(new AccountId("ACC-2"), Money.of("250.50")));
++    assertThat(repository.findById(new AccountId("NOPE"))).isEmpty();
++    assertThat(repository.findById(new AccountId("acc-1"))).isEmpty();
++  }
++}
+diff --git a/work/FEAT-000-walking-skeleton/log.md b/work/FEAT-000-walking-skeleton/log.md
+index e4056c0..3052c85 100644
+--- a/work/FEAT-000-walking-skeleton/log.md
++++ b/work/FEAT-000-walking-skeleton/log.md
+@@ -28,3 +28,5 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
+ - 2026-12-21T12:02:38.309Z · review: code-reviewer returned APPROVE · 0 blocker, 0 major, 7 minor (handler logging/properties, generic validation message, double-encoded test inputs, loose assertions, naming)
+ - 2026-12-21T12:02:38.309Z · review → g5 · agents_done (agent) · code-reviewer + security-reviewer
+ - 2026-12-21T12:02:39.291Z · g5 → pr_open · gate_pass (gate) · G5 passed
++- 2026-12-21T12:15:06.669Z · pr_open → g6_human · pr_opened (human) · https://github.com/SarmistaBarik/banking-app/pull/4 · yes
++- 2026-12-21T12:15:06.969Z · g6_human → done · merged (human) · verified: origin/master 6ddfed5 'Merge pull request #4' contains branch head fb6588d (git merge-base --is-ancestor); human: 'merged the PR to master'
+diff --git a/work/FEAT-000-walking-skeleton/state.json b/work/FEAT-000-walking-skeleton/state.json
+index 0c9deaf..29f932e 100644
+--- a/work/FEAT-000-walking-skeleton/state.json
++++ b/work/FEAT-000-walking-skeleton/state.json
+@@ -4,8 +4,8 @@
+   "slug": "walking-skeleton",
+   "title": "Walking skeleton",
+   "mode": "normal",
+-  "stage": "pr_open",
+-  "status": "waiting_human",
++  "stage": "done",
++  "status": "done",
+   "loop": 0,
+   "active_loop": null,
+   "loops": {
+@@ -22,8 +22,8 @@
+   "base": "master",
+   "request": "FEAT-000 walking-skeleton",
+   "created": "2026-12-21T11:31:22.611Z",
+-  "updated": "2026-12-21T12:02:39.292Z",
+-  "stage_entered": "2026-12-21T12:02:39.291Z",
++  "updated": "2026-12-21T12:15:06.971Z",
++  "stage_entered": "2026-12-21T12:15:06.969Z",
+   "runs": [
+     {
+       "stage": "requirements",
+@@ -194,15 +194,21 @@
+     },
+     "G6": {
+       "kind": "human",
+-      "result": "pending",
++      "result": "pass",
+       "checks": [],
+-      "approval": null
++      "approval": {
++        "decision": "approved",
++        "at": "2026-12-21T12:15:06.969Z",
++        "by": "human",
++        "evidence": "verified: origin/master 6ddfed5 'Merge pull request #4' contains branch head fb6588d (git merge-base --is-ancestor); human: 'merged the PR to master'",
++        "artifacts": {}
++      }
+     }
+   },
+   "pr": {
+-    "url": null,
+-    "number": null,
+-    "state": null
++    "url": "https://github.com/SarmistaBarik/banking-app/pull/4",
++    "number": 4,
++    "state": "merged"
+   },
+   "escalations": [],
+   "history": [
+@@ -349,6 +355,22 @@
+       "event": "gate_pass",
+       "actor": "gate",
+       "detail": "G5 passed"
++    },
++    {
++      "at": "2026-12-21T12:15:06.669Z",
++      "from": "pr_open",
++      "to": "g6_human",
++      "event": "pr_opened",
++      "actor": "human",
++      "detail": "https://github.com/SarmistaBarik/banking-app/pull/4 · yes"
++    },
++    {
++      "at": "2026-12-21T12:15:06.969Z",
++      "from": "g6_human",
++      "to": "done",
++      "event": "merged",
++      "actor": "human",
++      "detail": "verified: origin/master 6ddfed5 'Merge pull request #4' contains branch head fb6588d (git merge-base --is-ancestor); human: 'merged the PR to master'"
+     }
+   ]
+ }
+diff --git a/src/main/java/com/banking/app/api/UnknownHealthPathFilter.java b/src/main/java/com/banking/app/api/UnknownHealthPathFilter.java
+new file mode 100644
+index 0000000..35c5643
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/UnknownHealthPathFilter.java
+@@ -0,0 +1,43 @@
++package com.banking.app.api;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * Answers unknown health sub-paths (for example {@code /actuator/health/liveness}) with the same
++ * 404 Problem Details body as every other unknown path. The actuator endpoint returns an empty 404
++ * for them without raising an exception, so the exception handler never sees it. No health groups
++ * are configured, so every sub-path below {@code /actuator/health/} is unknown.
++ */
++@Component
++class UnknownHealthPathFilter extends OncePerRequestFilter {
++
++  static final String HEALTH_PREFIX = "/actuator/health/";
++
++  static final String BODY =
++      "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\""
++          + ApiExceptionHandler.UNKNOWN_RESOURCE_DETAIL
++          + "\"}";
++
++  @Override
++  protected boolean shouldNotFilter(HttpServletRequest request) {
++    String path = request.getRequestURI();
++    return !path.startsWith(HEALTH_PREFIX) || path.length() == HEALTH_PREFIX.length();
++  }
++
++  @Override
++  protected void doFilterInternal(
++      HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++      throws ServletException, IOException {
++    response.setStatus(HttpServletResponse.SC_NOT_FOUND);
++    response.setContentType("application/problem+json");
++    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
++    response.getWriter().write(BODY);
++  }
++}
+diff --git a/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java
+new file mode 100644
+index 0000000..264783f
+--- /dev/null
++++ b/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java
+@@ -0,0 +1,267 @@
++package com.banking.app.acceptance;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Money;
++import java.net.URI;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.Callable;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.http.MediaType;
++import org.springframework.test.web.servlet.MockMvc;
++import org.springframework.test.web.servlet.MvcResult;
++
++@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
++@AutoConfigureMockMvc
++class BalanceAcceptanceTest {
++
++  private static final String ACC_1 =
++      "{\"accountId\":\"ACC-1\",\"amount\":\"100.00\",\"currency\":\"EUR\"}";
++  private static final String NOT_FOUND = "The account was not found.";
++  private static final String INVALID =
++      "The account identifier is invalid. It must be 1 to 64 letters, digits or hyphens.";
++
++  @Autowired private MockMvc mvc;
++  @Autowired private AccountRepository repository;
++
++  private String body(String path) throws Exception {
++    return mvc.perform(get(path)).andReturn().getResponse().getContentAsString();
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-1: balance of an existing account is returned")
++  void ac1_balanceReturned() throws Exception {
++    mvc.perform(get("/accounts/ACC-1/balance"))
++        .andExpect(status().isOk())
++        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
++        .andExpect(content().json(ACC_1, true))
++        .andExpect(
++            header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-2: amount is a 2-decimal string together with currency EUR")
++  void ac2_amountTwoDecimalsWithCurrency() throws Exception {
++    String raw = body("/accounts/ACC-1/balance");
++    assertThat(raw).contains("\"amount\":\"100.00\"").contains("\"currency\":\"EUR\"");
++    mvc.perform(get("/accounts/ACC-1/balance"))
++        .andExpect(jsonPath("$.amount").isString())
++        .andExpect(jsonPath("$.currency").value("EUR"));
++    // fractional sample value keeps its trailing digit, no scientific notation
++    assertThat(body("/accounts/ACC-2/balance")).contains("\"amount\":\"250.50\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-3: a zero balance is reported as 0.00 EUR")
++  void ac3_zeroBalance() throws Exception {
++    mvc.perform(get("/accounts/ACC-0/balance"))
++        .andExpect(status().isOk())
++        .andExpect(
++            content()
++                .json("{\"accountId\":\"ACC-0\",\"amount\":\"0.00\",\"currency\":\"EUR\"}", true));
++    assertThat(body("/accounts/ACC-0/balance")).contains("\"amount\":\"0.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-4: only the requested account is described")
++  void ac4_onlyRequestedAccount() throws Exception {
++    String raw = body("/accounts/ACC-1/balance");
++    assertThat(raw).doesNotContain("ACC-2", "250.50", "ACC-0");
++    mvc.perform(get("/accounts/ACC-1/balance"))
++        .andExpect(jsonPath("$.length()").value(3))
++        .andExpect(content().json(ACC_1, true));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-5: checking a balance several times changes nothing")
++  void ac5_readOnly() throws Exception {
++    String first = body("/accounts/ACC-1/balance");
++    for (int i = 0; i < 5; i++) {
++      assertThat(body("/accounts/ACC-1/balance")).isEqualTo(first);
++    }
++    assertThat(repository.findById(new AccountId("ACC-1")))
++        .contains(new Account(new AccountId("ACC-1"), Money.of("100.00")));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-6: balance reflects accepted changes (via the atomic update seam)")
++  void ac6_reflectsAcceptedChanges() throws Exception {
++    AccountId id = new AccountId("ACC-1");
++    try {
++      repository.update(id, a -> a.withBalance(a.balance().plus(Money.of("50.00"))));
++      repository.update(id, a -> a.withBalance(a.balance().minus(Money.of("30.00"))));
++      mvc.perform(get("/accounts/ACC-1/balance"))
++          .andExpect(status().isOk())
++          .andExpect(
++              content()
++                  .json(
++                      "{\"accountId\":\"ACC-1\",\"amount\":\"120.00\",\"currency\":\"EUR\"}",
++                      true));
++    } finally {
++      repository.update(id, a -> a.withBalance(Money.of("100.00")));
++    }
++    assertThat(body("/accounts/ACC-1/balance")).contains("\"amount\":\"100.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-7: unknown account is reported as not found and states no balance")
++  void ac7_unknownAccount() throws Exception {
++    MvcResult result =
++        mvc.perform(get("/accounts/NOPE/balance"))
++            .andExpect(status().isNotFound())
++            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
++            .andExpect(jsonPath("$.detail").value(NOT_FOUND))
++            .andReturn();
++    assertThat(result.getResponse().getContentAsString())
++        .doesNotContain("amount", "currency", "trace", "com.banking", "Exception");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-8: identifier differing only in case is a different account")
++  void ac8_caseSensitive() throws Exception {
++    MvcResult result =
++        mvc.perform(get("/accounts/acc-1/balance"))
++            .andExpect(status().isNotFound())
++            .andExpect(jsonPath("$.detail").value(NOT_FOUND))
++            .andReturn();
++    assertThat(result.getResponse().getContentAsString())
++        .doesNotContain("ACC-1", "100.00", "amount");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-9: 65-character identifier is rejected as invalid, not as not found")
++  void ac9_tooLong() throws Exception {
++    MvcResult result =
++        mvc.perform(get("/accounts/" + "a".repeat(65) + "/balance"))
++            .andExpect(status().isBadRequest())
++            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
++            .andExpect(jsonPath("$.detail").value(INVALID))
++            .andReturn();
++    assertThat(result.getResponse().getContentAsString()).doesNotContain("amount", "currency");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-10: identifier with disallowed characters is rejected as invalid")
++  void ac10_disallowedCharacters() throws Exception {
++    for (String bad : new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC%5F1", "AC*1"}) {
++      MvcResult result = mvc.perform(get(URI.create("/accounts/" + bad + "/balance"))).andReturn();
++      assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
++      assertThat(result.getResponse().getContentAsString())
++          .as(bad)
++          .contains(INVALID)
++          .doesNotContain("amount", "currency");
++    }
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-11: a 64-character identifier is valid in format and not found")
++  void ac11_maxLengthValidButUnknown() throws Exception {
++    String id = "b".repeat(63) + "1";
++    assertThat(id).hasSize(64);
++    MvcResult result =
++        mvc.perform(get("/accounts/" + id + "/balance"))
++            .andExpect(status().isNotFound())
++            .andExpect(jsonPath("$.detail").value(NOT_FOUND))
++            .andReturn();
++    assertThat(result.getResponse().getContentAsString()).doesNotContain("amount", "currency");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-13: the service starts with ACC-0, ACC-1 and ACC-2")
++  void ac13_sampleAccounts() throws Exception {
++    mvc.perform(get("/accounts/ACC-0/balance")).andExpect(jsonPath("$.amount").value("0.00"));
++    mvc.perform(get("/accounts/ACC-1/balance")).andExpect(jsonPath("$.amount").value("100.00"));
++    mvc.perform(get("/accounts/ACC-2/balance")).andExpect(jsonPath("$.amount").value("250.50"));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-14: any client can check any account without credentials")
++  void ac14_noCredentialsNeeded() throws Exception {
++    mvc.perform(get("/accounts/ACC-2/balance"))
++        .andExpect(status().isOk())
++        .andExpect(
++            content()
++                .json(
++                    "{\"accountId\":\"ACC-2\",\"amount\":\"250.50\",\"currency\":\"EUR\"}", true));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-5: edge - concurrent readers during updates never see a torn balance")
++  void ac5_edge_concurrentReadsSeeWholeBalances() throws Exception {
++    AccountId id = new AccountId("ACC-0");
++    ExecutorService pool = Executors.newFixedThreadPool(8);
++    try {
++      List<Callable<Void>> tasks = new ArrayList<>();
++      for (int t = 0; t < 4; t++) {
++        tasks.add(
++            () -> {
++              for (int i = 0; i < 100; i++) {
++                repository.update(id, a -> a.withBalance(a.balance().plus(Money.of("0.01"))));
++              }
++              return null;
++            });
++      }
++      for (int t = 0; t < 4; t++) {
++        tasks.add(
++            () -> {
++              for (int i = 0; i < 100; i++) {
++                String raw = body("/accounts/ACC-0/balance");
++                assertThat(raw).matches(".*\"amount\":\"\\d+\\.\\d{2}\".*");
++              }
++              return null;
++            });
++      }
++      for (Future<Void> f : pool.invokeAll(tasks)) {
++        f.get();
++      }
++      assertThat(body("/accounts/ACC-0/balance")).contains("\"amount\":\"4.00\"");
++    } finally {
++      pool.shutdownNow();
++      repository.update(id, a -> a.withBalance(Money.zero()));
++    }
++    assertThat(body("/accounts/ACC-0/balance")).contains("\"amount\":\"0.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-1: edge - the account resource still returns only the identifier")
++  void ac1_edge_accountLookupUnchanged() throws Exception {
++    mvc.perform(get("/accounts/ACC-1")).andExpect(content().json("{\"id\":\"ACC-1\"}", true));
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-6: edge - balance resource accepts only reads")
++  void ac6_edge_writesNotSupported() throws Exception {
++    mvc.perform(post("/accounts/ACC-1/balance")).andExpect(status().isMethodNotAllowed());
++    mvc.perform(delete("/accounts/ACC-1/balance"))
++        .andExpect(status().isMethodNotAllowed())
++        .andExpect(
++            jsonPath("$.detail").value("The requested action is not supported for this resource."));
++    assertThat(body("/accounts/ACC-1/balance")).contains("\"amount\":\"100.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-001 AC-7: edge - balance of an empty-looking sub-path is not a balance")
++  void ac7_edge_noIdentifier() throws Exception {
++    MvcResult result = mvc.perform(get("/accounts//balance")).andReturn();
++    assertThat(result.getResponse().getStatus()).isIn(400, 404);
++    assertThat(result.getResponse().getContentAsString()).doesNotContain("amount");
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/UnknownHealthPathFilterTest.java b/src/test/java/com/banking/app/api/UnknownHealthPathFilterTest.java
+new file mode 100644
+index 0000000..1b1131c
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/UnknownHealthPathFilterTest.java
+@@ -0,0 +1,44 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import jakarta.servlet.FilterChain;
++import org.junit.jupiter.api.Test;
++import org.springframework.mock.web.MockFilterChain;
++import org.springframework.mock.web.MockHttpServletRequest;
++import org.springframework.mock.web.MockHttpServletResponse;
++
++class UnknownHealthPathFilterTest {
++
++  private final UnknownHealthPathFilter filter = new UnknownHealthPathFilter();
++
++  private MockHttpServletResponse call(String uri, FilterChain chain) throws Exception {
++    MockHttpServletResponse response = new MockHttpServletResponse();
++    filter.doFilter(new MockHttpServletRequest("GET", uri), response, chain);
++    return response;
++  }
++
++  @Test
++  void unknownHealthSubPathGetsGeneric404Problem() throws Exception {
++    MockFilterChain chain = new MockFilterChain();
++    MockHttpServletResponse response = call("/actuator/health/liveness", chain);
++
++    assertThat(response.getStatus()).isEqualTo(404);
++    assertThat(response.getContentType()).startsWith("application/problem+json");
++    assertThat(response.getContentAsString())
++        .contains("\"status\":404")
++        .contains(ApiExceptionHandler.UNKNOWN_RESOURCE_DETAIL);
++    assertThat(chain.getRequest()).isNull();
++  }
++
++  @Test
++  void healthItselfAndOtherPathsPassThrough() throws Exception {
++    for (String uri : new String[] {"/actuator/health", "/actuator/health/", "/accounts/ACC-1"}) {
++      MockFilterChain chain = new MockFilterChain();
++      MockHttpServletResponse response = call(uri, chain);
++
++      assertThat(chain.getRequest()).as(uri).isNotNull();
++      assertThat(response.getContentAsString()).as(uri).isEmpty();
++    }
++  }
++}

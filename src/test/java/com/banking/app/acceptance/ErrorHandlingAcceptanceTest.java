@@ -9,10 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.banking.app.domain.Account;
-import com.banking.app.domain.AccountId;
-import com.banking.app.domain.AccountRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,12 +23,6 @@ import org.springframework.test.web.servlet.MvcResult;
 class ErrorHandlingAcceptanceTest {
 
   @Autowired private MockMvc mvc;
-  @Autowired private AccountRepository repository;
-
-  @BeforeEach
-  void seed() {
-    repository.save(new Account(new AccountId("ACC-1")));
-  }
 
   @Test
   @DisplayName("AC-12: unknown address is reported as not existing, generically")
@@ -67,8 +57,9 @@ class ErrorHandlingAcceptanceTest {
   void ac12_edge_otherMethods() throws Exception {
     mvc.perform(post("/accounts/ACC-1")).andExpect(status().isMethodNotAllowed());
     mvc.perform(put("/accounts/ACC-1")).andExpect(status().isMethodNotAllowed());
-    int collection = mvc.perform(post("/accounts")).andReturn().getResponse().getStatus();
-    assertThat(collection).isIn(404, 405);
+    mvc.perform(post("/accounts"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.detail").value("The requested resource does not exist."));
   }
 
   @Test

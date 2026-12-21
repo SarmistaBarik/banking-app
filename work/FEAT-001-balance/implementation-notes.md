@@ -11,3 +11,11 @@ Note: rule 8 uses `allMatch`, so a validation exception with no results yields t
 DESIGN ISSUES: none.
 
 Build: `./mvnw -B -ntp verify` green (94 tests); `spotless:check` clean.
+
+## Fix G4 loop 1/3 (QA defect D-1)
+
+Unknown health sub-paths (`/actuator/health/liveness`, `/actuator/health/db`) returned an empty 404: the actuator
+endpoint answers without raising an exception, so `ApiExceptionHandler` never saw it. Added `api/UnknownHealthPathFilter`,
+a servlet filter that answers any path below `/actuator/health/` (no health groups are configured) with 404
+`application/problem+json` and the fixed generic detail. Unit test: `UnknownHealthPathFilterTest`. No new dependency.
+Build: `./mvnw -B -ntp verify` green (114 tests incl. all acceptance); spotless clean.

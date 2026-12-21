@@ -4,13 +4,13 @@
   "slug": "balance",
   "title": "Check balance",
   "mode": "normal",
-  "stage": "acceptance",
+  "stage": "review",
   "status": "active",
   "loop": 0,
   "active_loop": null,
   "loops": {
     "G3": 0,
-    "G4": 0,
+    "G4": 2,
     "G5": 0
   },
   "loop_grants": {
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-001 balance",
   "created": "2026-12-21T12:31:55.885Z",
-  "updated": "2026-12-21T12:53:39.721Z",
-  "stage_entered": "2026-12-21T12:53:39.718Z",
+  "updated": "2026-12-21T13:07:46.765Z",
+  "stage_entered": "2026-12-21T13:07:46.259Z",
   "runs": [
     {
       "stage": "requirements",
@@ -51,6 +51,33 @@
       "guard_blocks": 2,
       "summary": "Money, balance endpoint, sample accounts, atomic update, handler fixes; 94 tests green",
       "brief": "work/FEAT-001-balance/briefs/04-implementation-software-engineer.md"
+    },
+    {
+      "stage": "acceptance",
+      "agent": "qa-engineer",
+      "status": "FAIL",
+      "at": "2026-12-21T12:59:29.414Z",
+      "guard_blocks": 2,
+      "summary": "14/14 ACs pass; D-1: actuator health sub-path 404s not problem+json (design §8 R-5)",
+      "brief": "work/FEAT-001-balance/briefs/05-acceptance-qa-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-21T13:02:54.645Z",
+      "guard_blocks": 2,
+      "summary": "D-1 fixed via UnknownHealthPathFilter; 114 tests green",
+      "brief": "work/FEAT-001-balance/briefs/06-implementation-software-engineer.md"
+    },
+    {
+      "stage": "acceptance",
+      "agent": "qa-engineer",
+      "status": "PASS",
+      "at": "2026-12-21T13:06:31.554Z",
+      "guard_blocks": 1,
+      "summary": "Re-verified: 114 tests green, D-1 fixed, 14/14 ACs, line 98%",
+      "brief": "work/FEAT-001-balance/briefs/07-acceptance-qa-engineer.md"
     }
   ],
   "gates": {
@@ -106,14 +133,39 @@
           "script": "g3-build.sh",
           "exit": 0,
           "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
+        },
+        {
+          "at": "2026-12-21T13:03:50.823Z",
+          "script": "g3-build.sh",
+          "exit": 0,
+          "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
         }
       ],
       "approval": null
     },
     "G4": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T13:00:11.964Z",
+          "script": "g4-tests.sh",
+          "exit": 1,
+          "output": "         [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.366 s -- in com.banking.app.application.AccountQueryServiceTest\n         [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.224 s -- in com.banking.app.domain.AccountIdTest\n         [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in com.banking.app.domain.AccountNotFoundExceptionTest\n         [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in com.banking.app.domain.AccountTest\n         [INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.054 s -- in com.banking.app.domain.MoneyTest\n         [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.150 s -- in com.banking.app.infrastructure.InMemoryAccountRepositoryTest\n         [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in com.banking.app.infrastructure.SampleAccountsTest\n         [ERROR] Failures: \n         [ERROR]   ApplicationStartupAcceptanceTest.ac3_otherActuatorEndpointsDoNotExist:58 [/actuator/health/liveness] \n  [PASS] 112 test case(s) executed\n  [PASS] 41 acceptance test case(s) executed\n  [PASS] line coverage 98.1% >= 80%\n  [PASS] all 14 ACs traced to acceptance tests\n  [FAIL] QA report result is not PASS (**Result:** FAIL)\nGATE G4: FAIL (2 check(s) failed)"
+        },
+        {
+          "at": "2026-12-21T13:04:56.271Z",
+          "script": "g4-tests.sh",
+          "exit": 1,
+          "output": "G4 acceptance gate (work/FEAT-001-balance, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 114 test case(s) executed\n  [PASS] 41 acceptance test case(s) executed\n  [PASS] line coverage 98.3% >= 80%\n  [PASS] all 14 ACs traced to acceptance tests\n  [FAIL] QA report result is not PASS (**Result:** FAIL)\nGATE G4: FAIL (1 check(s) failed)"
+        },
+        {
+          "at": "2026-12-21T13:07:46.253Z",
+          "script": "g4-tests.sh",
+          "exit": 0,
+          "output": "G4 acceptance gate (work/FEAT-001-balance, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 114 test case(s) executed\n  [PASS] 41 acceptance test case(s) executed\n  [PASS] line coverage 98.3% >= 80%\n  [PASS] all 14 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
+        }
+      ],
       "approval": null
     },
     "G5": {
@@ -207,6 +259,78 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-21T12:59:29.415Z",
+      "from": "acceptance",
+      "to": "g4",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "qa-engineer"
+    },
+    {
+      "at": "2026-12-21T13:00:11.970Z",
+      "from": "g4",
+      "to": "g4",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-001-balance/gates/G4-1.txt"
+    },
+    {
+      "at": "2026-12-21T13:00:24.030Z",
+      "from": "g4",
+      "to": "implementation",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G4 fix loop 1/3: routed by orchestrator"
+    },
+    {
+      "at": "2026-12-21T13:02:54.646Z",
+      "from": "implementation",
+      "to": "g3",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "software-engineer"
+    },
+    {
+      "at": "2026-12-21T13:03:50.837Z",
+      "from": "g3",
+      "to": "g4",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-21T13:04:56.278Z",
+      "from": "g4",
+      "to": "g4",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-001-balance/gates/G4-2.txt"
+    },
+    {
+      "at": "2026-12-21T13:05:05.201Z",
+      "from": "g4",
+      "to": "acceptance",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G4 fix loop 2/3: routed by orchestrator"
+    },
+    {
+      "at": "2026-12-21T13:06:31.555Z",
+      "from": "acceptance",
+      "to": "g4",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "qa-engineer"
+    },
+    {
+      "at": "2026-12-21T13:07:46.259Z",
+      "from": "g4",
+      "to": "review",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G4 passed"
     }
   ]
 }
