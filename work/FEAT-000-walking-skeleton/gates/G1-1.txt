@@ -1,0 +1,9 @@
+$ bash scripts/gates/g1-story.sh work/FEAT-000-walking-skeleton
+G1 story pre-check (work/FEAT-000-walking-skeleton/story.md)
+  [PASS] 13 acceptance criteria
+  [PASS] 5 business rules
+  [PASS] no template placeholders left
+  [FAIL] unanswered open questions: Q5 (answers must be folded into story.md)
+GATE G1: FAIL (1 check(s) failed)
+
+exit 1

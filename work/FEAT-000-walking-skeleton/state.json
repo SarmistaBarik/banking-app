@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "feature": "FEAT-000",
+  "slug": "walking-skeleton",
+  "title": "Walking skeleton",
+  "mode": "normal",
+  "stage": "design",
+  "status": "active",
+  "loop": 0,
+  "active_loop": null,
+  "loops": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "loop_grants": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "branch": "feature/FEAT-000-walking-skeleton",
+  "base": "master",
+  "request": "FEAT-000 walking-skeleton",
+  "created": "2026-12-21T11:31:22.611Z",
+  "updated": "2026-12-21T11:37:58.028Z",
+  "stage_entered": "2026-12-21T11:37:58.026Z",
+  "runs": [
+    {
+      "stage": "requirements",
+      "agent": "product-owner",
+      "status": "DONE",
+      "at": "2026-12-21T11:32:25.667Z",
+      "guard_blocks": 0,
+      "summary": "Story written: 5 BRs, 13 ACs; 1 open question (Q5 identifier case-sensitivity)",
+      "brief": "work/FEAT-000-walking-skeleton/briefs/01-requirements-product-owner.md"
+    },
+    {
+      "stage": "requirements",
+      "agent": "product-owner",
+      "status": "DONE",
+      "at": "2026-12-21T11:36:01.461Z",
+      "guard_blocks": 0,
+      "summary": "Q5 folded in (case-sensitive); BR-2 updated; AC-14 added; no open questions",
+      "brief": "work/FEAT-000-walking-skeleton/briefs/02-requirements-product-owner.md"
+    }
+  ],
+  "gates": {
+    "G1": {
+      "kind": "human",
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T11:32:32.416Z",
+          "script": "g1-story.sh",
+          "exit": 1,
+          "output": "G1 story pre-check (work/FEAT-000-walking-skeleton/story.md)\n  [PASS] 13 acceptance criteria\n  [PASS] 5 business rules\n  [PASS] no template placeholders left\n  [FAIL] unanswered open questions: Q5 (answers must be folded into story.md)\nGATE G1: FAIL (1 check(s) failed)"
+        },
+        {
+          "at": "2026-12-21T11:36:03.172Z",
+          "script": "g1-story.sh",
+          "exit": 0,
+          "output": "G1 story pre-check (work/FEAT-000-walking-skeleton/story.md)\n  [PASS] 14 acceptance criteria\n  [PASS] 5 business rules\n  [PASS] no template placeholders left\n  [PASS] no unanswered open questions\nGATE G1: PASS"
+        }
+      ],
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-21T11:37:58.026Z",
+        "by": "human",
+        "evidence": "Approve",
+        "artifacts": {
+          "work/FEAT-000-walking-skeleton/story.md": "d0010451329a03e6fa96b5863df71069a5e295f1ca830e7a65b1d6a48a735644"
+        }
+      }
+    },
+    "G2": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G3": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G4": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G5": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G6": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    }
+  },
+  "pr": {
+    "url": null,
+    "number": null,
+    "state": null
+  },
+  "escalations": [],
+  "history": [
+    {
+      "at": "2026-12-21T11:31:22.613Z",
+      "from": "none",
+      "to": "requirements",
+      "event": "created",
+      "actor": "orchestrator",
+      "detail": "normal: FEAT-000 walking-skeleton"
+    },
+    {
+      "at": "2026-12-21T11:32:25.668Z",
+      "from": "requirements",
+      "to": "g1_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "product-owner"
+    },
+    {
+      "at": "2026-12-21T11:32:32.420Z",
+      "from": "g1_check",
+      "to": "requirements",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G1 pre-check failed - see work/FEAT-000-walking-skeleton/gates/G1-1.txt"
+    },
+    {
+      "at": "2026-12-21T11:36:01.469Z",
+      "from": "requirements",
+      "to": "g1_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "product-owner"
+    },
+    {
+      "at": "2026-12-21T11:36:03.175Z",
+      "from": "g1_check",
+      "to": "g1_human",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G1 passed"
+    },
+    {
+      "at": "2026-12-21T11:37:58.026Z",
+      "from": "g1_human",
+      "to": "design",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G1: Approve"
+    }
+  ]
+}
