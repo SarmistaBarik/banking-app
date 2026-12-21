@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "feature": "FEAT-001",
+  "slug": "balance",
+  "title": "Check balance",
+  "mode": "normal",
+  "stage": "design",
+  "status": "active",
+  "loop": 0,
+  "active_loop": null,
+  "loops": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "loop_grants": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "branch": "feature/FEAT-001-balance",
+  "base": "master",
+  "request": "FEAT-001 balance",
+  "created": "2026-12-21T12:31:55.885Z",
+  "updated": "2026-12-21T12:38:28.881Z",
+  "stage_entered": "2026-12-21T12:38:28.880Z",
+  "runs": [
+    {
+      "stage": "requirements",
+      "agent": "product-owner",
+      "status": "DONE",
+      "at": "2026-12-21T12:35:47.549Z",
+      "guard_blocks": 0,
+      "summary": "Phase 6 business-rules.md (BR-1..17, Q1-Q9 answered 'Accept') + FEAT-001 story, 14 ACs",
+      "brief": "work/FEAT-001-balance/briefs/02-requirements-product-owner.md"
+    }
+  ],
+  "gates": {
+    "G1": {
+      "kind": "human",
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T12:35:48.514Z",
+          "script": "g1-story.sh",
+          "exit": 0,
+          "output": "G1 story pre-check (work/FEAT-001-balance/story.md)\n  [PASS] 14 acceptance criteria\n  [PASS] 8 business rules\n  [PASS] no template placeholders left\n  [PASS] no unanswered open questions\nGATE G1: PASS"
+        }
+      ],
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-21T12:38:28.880Z",
+        "by": "human",
+        "evidence": "Approve",
+        "artifacts": {
+          "work/FEAT-001-balance/story.md": "ce6f4583d1e7e2a0cf3e567a584538f0291beaf25d52811486f5016d00112842"
+        }
+      }
+    },
+    "G2": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G3": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G4": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G5": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G6": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    }
+  },
+  "pr": {
+    "url": null,
+    "number": null,
+    "state": null
+  },
+  "escalations": [],
+  "history": [
+    {
+      "at": "2026-12-21T12:31:55.889Z",
+      "from": "none",
+      "to": "requirements",
+      "event": "created",
+      "actor": "orchestrator",
+      "detail": "normal: FEAT-001 balance"
+    },
+    {
+      "at": "2026-12-21T12:35:47.549Z",
+      "from": "requirements",
+      "to": "g1_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "product-owner"
+    },
+    {
+      "at": "2026-12-21T12:35:48.518Z",
+      "from": "g1_check",
+      "to": "g1_human",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G1 passed"
+    },
+    {
+      "at": "2026-12-21T12:38:28.880Z",
+      "from": "g1_human",
+      "to": "design",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G1: Approve"
+    }
+  ]
+}
