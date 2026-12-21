@@ -60,3 +60,5 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | FEAT-000 | Gate | gate_pass: g4 → review | G4 passed |
 | 2026-12-21 | FEAT-000 | Agent | agents_done: review → g5 | code-reviewer + security-reviewer |
 | 2026-12-21 | FEAT-000 | Gate | gate_pass: g5 → pr_open | G5 passed |
+| 2026-12-21 | FEAT-000 | **Human** | pr_opened: pr_open → g6_human | https://github.com/SarmistaBarik/banking-app/pull/4 · yes |
+| 2026-12-21 | FEAT-000 | **Human** | merged: g6_human → done | verified: origin/master 6ddfed5 'Merge pull request #4' contains branch head fb6588d (git merge-base --is-ancestor); human: 'merged the PR to master' |
