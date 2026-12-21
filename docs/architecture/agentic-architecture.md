@@ -180,9 +180,9 @@ banking-app/
 
 ## 9. Version control
 
-See [ADR-0006](../adr/0006-branching-and-merge-strategy.md): `master` trunk, `feature/FEAT-NNN-*` branches,
-one Conventional Commit per stage, merge via PR/MR only (= gate G6). Proposed successor with the GitHub remote,
-protected `master` and `chore/<topic>` branches: [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md).
+See [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md) (supersedes ADR-0006): `master` trunk
+(protected on GitHub), `feature/FEAT-NNN-*` and `chore/<topic>` branches, one Conventional Commit per stage,
+merge via PR only (= gate G6). Agents never push; the orchestrator pushes only with the human's approval for that push.
 
 ## 10. Incremental roadmap
 

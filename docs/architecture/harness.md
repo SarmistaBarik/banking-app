@@ -2,7 +2,7 @@
 
 > Status: Phase 3, extended in Phase 4. Decisions: [ADR-0007](../adr/0007-hook-based-enforcement-of-agent-boundaries.md) (enforcement policy),
 > [ADR-0008](../adr/0008-node-json-helper-for-hooks.md) (JSON parsing), [ADR-0009](../adr/0009-workflow-state-machine-for-orchestration.md)
-> (Proposed: workflow state machine, main-session policy). Evidence: [logs/phase-3-harness-tests.md](../../logs/phase-3-harness-tests.md).
+> (workflow state machine, main-session policy). Evidence: [logs/phase-3-harness-tests.md](../../logs/phase-3-harness-tests.md).
 > The workflow state machine itself is documented in [orchestrator.md](orchestrator.md).
 
 The harness is the **deterministic shell around the probabilistic agents**. Agent prompts *ask* for

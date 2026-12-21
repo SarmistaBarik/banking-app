@@ -1,6 +1,6 @@
 # ADR-0010: Branching and merge strategy with a remote
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, approved by the human)
 - **Date:** 2026-12-21
 - **Deciders:** Human (project owner); drafted by the Principal Engineer
 - **Supersedes:** ADR-0006 (branching and merge strategy), once accepted. ADRs are immutable once accepted, so

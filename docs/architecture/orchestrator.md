@@ -1,7 +1,7 @@
 # Orchestrator: the `/feature` workflow
 
-> Status: Phase 4, as built. Decision: [ADR-0009](../adr/0009-workflow-state-machine-for-orchestration.md) (Proposed).
-> Branching: [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md) (Proposed). Context:
+> Status: Phase 4, as built. Decision: [ADR-0009](../adr/0009-workflow-state-machine-for-orchestration.md) (Accepted).
+> Branching: [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md) (Accepted). Context:
 > [agentic-architecture.md](agentic-architecture.md) · hooks and gates: [harness.md](harness.md).
 > Source of truth where this text and the code disagree: `scripts/workflow/state.js`.
 

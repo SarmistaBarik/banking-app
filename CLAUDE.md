@@ -31,7 +31,7 @@ Read documents **on demand** when your task needs them. Do not load everything u
 
 1. **ADRs are binding.** Never contradict an accepted ADR. If one seems wrong, stop and raise it;
    don't work around it. Key ones: Maven (0003), bash scripts (0004), in-memory persistence (0005),
-   `master` trunk + PR/MR merges (0006), hook enforcement (0007), workflow state machine (0009).
+   `master` trunk + PR merges (0010, supersedes 0006), hook enforcement (0007), workflow state machine (0009).
 2. **Stay in your lane.** Write only to the paths your role owns (architecture doc §4). This is **enforced by hooks**:
    a blocked tool call is the harness working. Do not try to work around it; report it.
 3. **Use the templates** in `docs/templates/` for stories, designs, handoffs and reports.

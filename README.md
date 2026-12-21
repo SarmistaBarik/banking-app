@@ -43,4 +43,5 @@ Hooks are guardrails inside Claude Code, not an OS-level sandbox ([harness.md](d
 | Agent boundaries | Hook enforcement, fail-closed | [ADR-0007](docs/adr/0007-hook-based-enforcement-of-agent-boundaries.md) |
 | Hook JSON parsing | Node.js helper | [ADR-0008](docs/adr/0008-node-json-helper-for-hooks.md) |
 | Persistence | In-memory (behind a repository interface) | [ADR-0005](docs/adr/0005-in-memory-persistence-initially.md) |
-| Branching / merging | `master` trunk, feature branches, PR/MR approval | [ADR-0006](docs/adr/0006-branching-and-merge-strategy.md) |
+| Branching / merging | `master` trunk (protected), feature and chore branches, PR approval | [ADR-0010](docs/adr/0010-branching-and-merge-strategy-with-remote.md) (supersedes ADR-0006) |
+| Workflow orchestration | `/feature` skill + deterministic state machine (`scripts/workflow/state.sh`) | [ADR-0009](docs/adr/0009-workflow-state-machine-for-orchestration.md) |

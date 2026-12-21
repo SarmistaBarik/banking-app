@@ -1,6 +1,6 @@
 # ADR-0009: Workflow state machine for orchestration
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, approved by the human)
 - **Date:** 2026-12-21
 - **Deciders:** Human (project owner); drafted by the Principal Engineer from the Phase 4 implementation
 - **Relates to:** ADR-0002 (agentic architecture), ADR-0004 (bash for hooks and gates), ADR-0007 (hook-based
