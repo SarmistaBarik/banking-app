@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /** Maps every failure to a Problem Details body with a fixed, generic detail (BR-5). */
 @RestControllerAdvice
@@ -41,6 +42,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
+    if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
+      LOG.debug("Client disconnected while the response was written");
+      return null;
+    }
     LOG.error("Unexpected error while handling request", ex);
     return problem(HttpStatus.INTERNAL_SERVER_ERROR, UNEXPECTED_DETAIL);
   }
@@ -51,8 +56,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
+    boolean onlyId =
+        ex.getParameterValidationResults().stream()
+            .allMatch(r -> "id".equals(r.getMethodParameter().getParameterName()));
     ProblemDetail body =
-        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, INVALID_ID_DETAIL);
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.BAD_REQUEST, onlyId ? INVALID_ID_DETAIL : GENERIC_DETAIL);
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).headers(headers).body(body);
   }
 
@@ -67,6 +76,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         super.handleExceptionInternal(ex, body, headers, statusCode, request);
     if (response.getBody() instanceof ProblemDetail problem) {
       problem.setDetail(fixedDetail(statusCode));
+      problem.setProperties(null);
+    }
+    if (statusCode.is5xxServerError()) {
+      LOG.error("Unexpected framework error while handling request", ex);
     }
     return response;
   }

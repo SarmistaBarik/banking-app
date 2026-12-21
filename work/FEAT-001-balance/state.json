@@ -4,7 +4,7 @@
   "slug": "balance",
   "title": "Check balance",
   "mode": "normal",
-  "stage": "implementation",
+  "stage": "acceptance",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-001 balance",
   "created": "2026-12-21T12:31:55.885Z",
-  "updated": "2026-12-21T12:47:22.292Z",
-  "stage_entered": "2026-12-21T12:47:22.291Z",
+  "updated": "2026-12-21T12:53:39.721Z",
+  "stage_entered": "2026-12-21T12:53:39.718Z",
   "runs": [
     {
       "stage": "requirements",
@@ -42,6 +42,15 @@
       "guard_blocks": 0,
       "summary": "Delta design: GET /accounts/{id}/balance, Money (ADR-0011 Proposed), sample accounts, atomic update; no new deps",
       "brief": "work/FEAT-001-balance/briefs/03-design-principal-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-21T12:53:02.847Z",
+      "guard_blocks": 2,
+      "summary": "Money, balance endpoint, sample accounts, atomic update, handler fixes; 94 tests green",
+      "brief": "work/FEAT-001-balance/briefs/04-implementation-software-engineer.md"
     }
   ],
   "gates": {
@@ -90,8 +99,15 @@
     },
     "G3": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T12:53:39.713Z",
+          "script": "g3-build.sh",
+          "exit": 0,
+          "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
+        }
+      ],
       "approval": null
     },
     "G4": {
@@ -175,6 +191,22 @@
       "event": "approved",
       "actor": "human",
       "detail": "G2: approve"
+    },
+    {
+      "at": "2026-12-21T12:53:02.847Z",
+      "from": "implementation",
+      "to": "g3",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "software-engineer"
+    },
+    {
+      "at": "2026-12-21T12:53:39.718Z",
+      "from": "g3",
+      "to": "acceptance",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G3 passed"
     }
   ]
 }

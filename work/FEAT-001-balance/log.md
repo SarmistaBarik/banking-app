@@ -11,3 +11,6 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T12:44:14.099Z · design → g2_check · agents_done (agent) · principal-engineer
 - 2026-12-21T12:44:37.438Z · g2_check → g2_human · gate_pass (gate) · G2 passed
 - 2026-12-21T12:47:22.291Z · g2_human → implementation · approved (human) · G2: approve
+- 2026-12-21T12:53:02.847Z · implementation: software-engineer returned DONE · 2 guard block(s) · Money, balance endpoint, sample accounts, atomic update, handler fixes; 94 tests green
+- 2026-12-21T12:53:02.847Z · implementation → g3 · agents_done (agent) · software-engineer
+- 2026-12-21T12:53:39.718Z · g3 → acceptance · gate_pass (gate) · G3 passed

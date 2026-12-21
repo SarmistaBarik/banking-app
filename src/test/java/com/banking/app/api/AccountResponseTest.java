@@ -14,7 +14,7 @@ class AccountResponseTest {
   }
 
   @Test
-  void shouldHaveExactlyOneComponent() {
+  void shouldExposeOnlyIdentifier_whenInspected() {
     assertThat(AccountResponse.class.getRecordComponents()).hasSize(1);
   }
 }

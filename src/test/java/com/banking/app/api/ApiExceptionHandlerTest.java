@@ -1,11 +1,19 @@
 package com.banking.app.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.banking.app.domain.AccountId;
 import com.banking.app.domain.AccountNotFoundException;
 import com.banking.app.domain.InvalidAccountIdException;
+import java.io.IOException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -18,6 +26,7 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ApiExceptionHandlerTest {
 
   private final ApiExceptionHandler handler = new ApiExceptionHandler();
@@ -27,6 +36,24 @@ class ApiExceptionHandlerTest {
   private static ProblemDetail body(ResponseEntity<?> response) {
     assertThat(response.getBody()).isInstanceOf(ProblemDetail.class);
     return (ProblemDetail) response.getBody();
+  }
+
+  private static HandlerMethodValidationException validationOn(String... parameterNames) {
+    HandlerMethodValidationException ex = mock(HandlerMethodValidationException.class);
+    List<org.springframework.validation.method.ParameterValidationResult> results =
+        java.util.Arrays.stream(parameterNames)
+            .map(
+                name -> {
+                  MethodParameter parameter = mock(MethodParameter.class);
+                  when(parameter.getParameterName()).thenReturn(name);
+                  var result =
+                      mock(org.springframework.validation.method.ParameterValidationResult.class);
+                  when(result.getMethodParameter()).thenReturn(parameter);
+                  return result;
+                })
+            .toList();
+    when(ex.getParameterValidationResults()).thenReturn(results);
+    return ex;
   }
 
   @Test
@@ -55,6 +82,14 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
+  void shouldReturnNullWithoutErrorLog_whenClientDisconnected(CapturedOutput output) {
+    ResponseEntity<ProblemDetail> response =
+        handler.handleUnexpected(new IOException("Broken pipe"));
+    assertThat(response).isNull();
+    assertThat(output.getAll()).doesNotContain("ERROR");
+  }
+
+  @Test
   void shouldReplaceDetail_when404FromSpring() throws Exception {
     NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.GET, "does-not-exist");
     ResponseEntity<Object> response = handler.handleException(ex, request);
@@ -73,7 +108,7 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
-  void shouldUseGenericDetail_whenOther4xx() throws Exception {
+  void shouldUseGenericDetail_whenOther4xx() {
     ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "internal text");
     ResponseEntity<Object> response =
         handler.handleExceptionInternal(
@@ -86,7 +121,7 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
-  void shouldKeepNonProblemBody_whenHandledInternally() throws Exception {
+  void shouldKeepNonProblemBody_whenHandledInternally() {
     ResponseEntity<Object> response =
         handler.handleExceptionInternal(
             new IllegalArgumentException("x"),
@@ -98,13 +133,55 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
-  void shouldReturn400IdentifierDetail_whenMethodValidationFails() {
-    HandlerMethodValidationException ex =
-        org.mockito.Mockito.mock(HandlerMethodValidationException.class);
+  void shouldFixDetailClearPropertiesAndLogOnce_when500FromFramework(CapturedOutput output) {
+    ProblemDetail pd =
+        ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "internal text");
+    pd.setProperty("leak", "secret");
+    ResponseEntity<Object> response =
+        handler.handleExceptionInternal(
+            new IllegalStateException("boom"),
+            pd,
+            new HttpHeaders(),
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            request);
+    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.UNEXPECTED_DETAIL);
+    assertThat(body(response).getProperties()).isNull();
+    assertThat(output.getAll()).contains("Unexpected framework error while handling request");
+    assertThat(output.getAll().split("Unexpected framework error while handling request", -1))
+        .hasSize(2);
+  }
+
+  @Test
+  void shouldUseGenericDetail_when503FromFramework() {
+    ProblemDetail pd =
+        ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "internal text");
+    ResponseEntity<Object> response =
+        handler.handleExceptionInternal(
+            new IllegalStateException("boom"),
+            pd,
+            new HttpHeaders(),
+            HttpStatus.SERVICE_UNAVAILABLE,
+            request);
+    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
+  }
+
+  @Test
+  void shouldReturn400IdentifierDetail_whenValidationFailsOnId() {
     HttpStatusCode status = HttpStatus.BAD_REQUEST;
     ResponseEntity<Object> response =
-        handler.handleHandlerMethodValidationException(ex, new HttpHeaders(), status, request);
+        handler.handleHandlerMethodValidationException(
+            validationOn("id"), new HttpHeaders(), status, request);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.INVALID_ID_DETAIL);
+  }
+
+  @Test
+  void shouldReturnGenericDetail_whenValidationFailsOnAnotherParameter() {
+    HttpStatusCode status = HttpStatus.BAD_REQUEST;
+    ResponseEntity<Object> response =
+        handler.handleHandlerMethodValidationException(
+            validationOn("id", "amount"), new HttpHeaders(), status, request);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
   }
 }
