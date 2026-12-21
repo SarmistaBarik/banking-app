@@ -53,3 +53,8 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | FEAT-000 | **Human** | approved: g2_human → implementation | G2: Approve (G2 design incl. dependencies: Spring Boot parent 3.5.16 + web/validation/actuator/test starters + Boot Maven plugin, JaCoCo 0.8.14, Spotless 2.46.1, google-java-format 1.28.0; ASCII-only identifier letters) |
 | 2026-12-21 | FEAT-000 | Agent | agents_done: implementation → g3 | software-engineer |
 | 2026-12-21 | FEAT-000 | Gate | gate_pass: g3 → acceptance | G3 passed |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: acceptance → g4 | qa-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_fail: g4 → g4 | G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-000-walking-skeleton/gates/G4-1.txt |
+| 2026-12-21 | FEAT-000 | Gate | gate_fail: g4 → acceptance | G4 fix loop 1/3: routed by orchestrator |
+| 2026-12-21 | FEAT-000 | Agent | agents_done: acceptance → g4 | qa-engineer |
+| 2026-12-21 | FEAT-000 | Gate | gate_pass: g4 → review | G4 passed |

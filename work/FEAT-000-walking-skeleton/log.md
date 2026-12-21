@@ -17,3 +17,10 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T11:54:43.694Z · implementation: software-engineer returned DONE · 3 guard block(s) · Skeleton built test-first: 37 unit tests, verify + spotless green; 1 minor handler deviation noted
 - 2026-12-21T11:54:43.695Z · implementation → g3 · agents_done (agent) · software-engineer
 - 2026-12-21T11:55:19.247Z · g3 → acceptance · gate_pass (gate) · G3 passed
+- 2026-12-21T11:59:27.215Z · acceptance: qa-engineer returned PASS · 2 guard block(s) · 23 acceptance tests, 14/14 ACs, 60 tests green, line coverage 94.3%, no defects
+- 2026-12-21T11:59:27.215Z · acceptance → g4 · agents_done (agent) · qa-engineer
+- 2026-12-21T11:59:52.552Z · g4 → g4 · gate_fail (gate) · G4 failed - owner to be decided (implementation or acceptance); see work/FEAT-000-walking-skeleton/gates/G4-1.txt
+- 2026-12-21T12:00:06.407Z · g4 → acceptance · gate_fail (gate) · G4 fix loop 1/3: routed by orchestrator
+- 2026-12-21T12:00:22.686Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · G4 fix 1: Result line format corrected; tests unchanged
+- 2026-12-21T12:00:22.686Z · acceptance → g4 · agents_done (agent) · qa-engineer
+- 2026-12-21T12:00:42.610Z · g4 → review · gate_pass (gate) · G4 passed

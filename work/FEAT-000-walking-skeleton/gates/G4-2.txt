@@ -1,0 +1,11 @@
+$ bash scripts/gates/g4-tests.sh work/FEAT-000-walking-skeleton
+G4 acceptance gate (work/FEAT-000-walking-skeleton, project /d/sarmista/banking-app)
+  [PASS] mvn verify succeeded
+  [PASS] 60 test case(s) executed
+  [PASS] 23 acceptance test case(s) executed
+  [PASS] line coverage 94.3% >= 80%
+  [PASS] all 14 ACs traced to acceptance tests
+  [PASS] QA report result PASS
+GATE G4: PASS
+
+exit 0
