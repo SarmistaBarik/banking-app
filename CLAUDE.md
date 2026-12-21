@@ -4,7 +4,7 @@ Java 17 / Spring Boot 3 / Maven REST API: **deposit**, **withdraw**, **check bal
 The real goal is exploring **agentic software development**: an orchestrator coordinating
 specialised agents through a gated SDLC, with human approval for important decisions.
 
-**Current phase:** 4 (Orchestrator). No application code yet. See the roadmap in
+**Current phase:** 6 (Features). Phase 5 walking skeleton merged (FEAT-000, PR #4). See the roadmap in
 `docs/architecture/agentic-architecture.md` §10.
 
 ## Project map
