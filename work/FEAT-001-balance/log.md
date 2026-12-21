@@ -26,3 +26,7 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T13:06:31.554Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · Re-verified: 114 tests green, D-1 fixed, 14/14 ACs, line 98%
 - 2026-12-21T13:06:31.555Z · acceptance → g4 · agents_done (agent) · qa-engineer
 - 2026-12-21T13:07:46.259Z · g4 → review · gate_pass (gate) · G4 passed
+- 2026-12-21T13:10:43.551Z · review: security-reviewer returned APPROVE · 0 blocker, 0 major, 6 minor (S-7 possible NPE on committed response, S-8 filter raw URI, S-9 Money exponent DoS for FEAT-002)
+- 2026-12-21T13:10:52.215Z · review: code-reviewer returned APPROVE · 0 blocker, 0 major, 8 minor (filter not in design, probes caveat; loose assertions; FEAT-002 amount pre-validation; business-rules.md status)
+- 2026-12-21T13:10:52.216Z · review → g5 · agents_done (agent) · code-reviewer + security-reviewer
+- 2026-12-21T13:10:54.008Z · g5 → pr_open · gate_pass (gate) · G5 passed

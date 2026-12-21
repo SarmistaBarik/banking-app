@@ -80,3 +80,5 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | FEAT-001 | Gate | gate_fail: g4 → acceptance | G4 fix loop 2/3: routed by orchestrator |
 | 2026-12-21 | FEAT-001 | Agent | agents_done: acceptance → g4 | qa-engineer |
 | 2026-12-21 | FEAT-001 | Gate | gate_pass: g4 → review | G4 passed |
+| 2026-12-21 | FEAT-001 | Agent | agents_done: review → g5 | code-reviewer + security-reviewer |
+| 2026-12-21 | FEAT-001 | Gate | gate_pass: g5 → pr_open | G5 passed |

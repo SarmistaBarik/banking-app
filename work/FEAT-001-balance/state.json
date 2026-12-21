@@ -4,8 +4,8 @@
   "slug": "balance",
   "title": "Check balance",
   "mode": "normal",
-  "stage": "review",
-  "status": "active",
+  "stage": "pr_open",
+  "status": "waiting_human",
   "loop": 0,
   "active_loop": null,
   "loops": {
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-001 balance",
   "created": "2026-12-21T12:31:55.885Z",
-  "updated": "2026-12-21T13:07:46.765Z",
-  "stage_entered": "2026-12-21T13:07:46.259Z",
+  "updated": "2026-12-21T13:10:54.010Z",
+  "stage_entered": "2026-12-21T13:10:54.008Z",
   "runs": [
     {
       "stage": "requirements",
@@ -78,6 +78,24 @@
       "guard_blocks": 1,
       "summary": "Re-verified: 114 tests green, D-1 fixed, 14/14 ACs, line 98%",
       "brief": "work/FEAT-001-balance/briefs/07-acceptance-qa-engineer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "security-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-21T13:10:43.551Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 0 major, 6 minor (S-7 possible NPE on committed response, S-8 filter raw URI, S-9 Money exponent DoS for FEAT-002)",
+      "brief": "work/FEAT-001-balance/briefs/09-review-security-reviewer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "code-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-21T13:10:52.215Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 0 major, 8 minor (filter not in design, probes caveat; loose assertions; FEAT-002 amount pre-validation; business-rules.md status)",
+      "brief": "work/FEAT-001-balance/briefs/08-review-code-reviewer.md"
     }
   ],
   "gates": {
@@ -170,8 +188,15 @@
     },
     "G5": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T13:10:54.005Z",
+          "script": "g5-review.sh",
+          "exit": 0,
+          "output": "G5 review gate (work/FEAT-001-balance)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [PASS] security: verdict APPROVE\n  [PASS] security: no blocker/major findings\nGATE G5: PASS"
+        }
+      ],
       "approval": null
     },
     "G6": {
@@ -331,6 +356,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G4 passed"
+    },
+    {
+      "at": "2026-12-21T13:10:52.216Z",
+      "from": "review",
+      "to": "g5",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "code-reviewer + security-reviewer"
+    },
+    {
+      "at": "2026-12-21T13:10:54.008Z",
+      "from": "g5",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G5 passed"
     }
   ]
 }
