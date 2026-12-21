@@ -1,0 +1,9 @@
+$ bash scripts/gates/g5-review.sh work/FEAT-000-walking-skeleton
+G5 review gate (work/FEAT-000-walking-skeleton)
+  [PASS] review: verdict APPROVE
+  [PASS] review: no blocker/major findings
+  [PASS] security: verdict APPROVE
+  [PASS] security: no blocker/major findings
+GATE G5: PASS
+
+exit 0

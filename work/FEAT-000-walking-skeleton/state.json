@@ -4,8 +4,8 @@
   "slug": "walking-skeleton",
   "title": "Walking skeleton",
   "mode": "normal",
-  "stage": "review",
-  "status": "active",
+  "stage": "pr_open",
+  "status": "waiting_human",
   "loop": 0,
   "active_loop": null,
   "loops": {
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-000 walking-skeleton",
   "created": "2026-12-21T11:31:22.611Z",
-  "updated": "2026-12-21T12:00:42.924Z",
-  "stage_entered": "2026-12-21T12:00:42.610Z",
+  "updated": "2026-12-21T12:02:39.292Z",
+  "stage_entered": "2026-12-21T12:02:39.291Z",
   "runs": [
     {
       "stage": "requirements",
@@ -78,6 +78,24 @@
       "guard_blocks": 1,
       "summary": "G4 fix 1: Result line format corrected; tests unchanged",
       "brief": "work/FEAT-000-walking-skeleton/briefs/06-acceptance-qa-engineer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "security-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-21T12:02:05.926Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 0 major, 6 minor (S-1 EOL accepted, S-2 authN before FEAT-001, S-3/S-4 logging, S-5 atomic save for Phase 6, S-6 instance echo)",
+      "brief": "work/FEAT-000-walking-skeleton/briefs/08-review-security-reviewer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "code-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-21T12:02:38.309Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 0 major, 7 minor (handler logging/properties, generic validation message, double-encoded test inputs, loose assertions, naming)",
+      "brief": "work/FEAT-000-walking-skeleton/briefs/07-review-code-reviewer.md"
     }
   ],
   "gates": {
@@ -163,8 +181,15 @@
     },
     "G5": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T12:02:39.289Z",
+          "script": "g5-review.sh",
+          "exit": 0,
+          "output": "G5 review gate (work/FEAT-000-walking-skeleton)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [PASS] security: verdict APPROVE\n  [PASS] security: no blocker/major findings\nGATE G5: PASS"
+        }
+      ],
       "approval": null
     },
     "G6": {
@@ -308,6 +333,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G4 passed"
+    },
+    {
+      "at": "2026-12-21T12:02:38.309Z",
+      "from": "review",
+      "to": "g5",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "code-reviewer + security-reviewer"
+    },
+    {
+      "at": "2026-12-21T12:02:39.291Z",
+      "from": "g5",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G5 passed"
     }
   ]
 }

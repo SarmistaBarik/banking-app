@@ -24,3 +24,7 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T12:00:22.686Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · G4 fix 1: Result line format corrected; tests unchanged
 - 2026-12-21T12:00:22.686Z · acceptance → g4 · agents_done (agent) · qa-engineer
 - 2026-12-21T12:00:42.610Z · g4 → review · gate_pass (gate) · G4 passed
+- 2026-12-21T12:02:05.926Z · review: security-reviewer returned APPROVE · 0 blocker, 0 major, 6 minor (S-1 EOL accepted, S-2 authN before FEAT-001, S-3/S-4 logging, S-5 atomic save for Phase 6, S-6 instance echo)
+- 2026-12-21T12:02:38.309Z · review: code-reviewer returned APPROVE · 0 blocker, 0 major, 7 minor (handler logging/properties, generic validation message, double-encoded test inputs, loose assertions, naming)
+- 2026-12-21T12:02:38.309Z · review → g5 · agents_done (agent) · code-reviewer + security-reviewer
+- 2026-12-21T12:02:39.291Z · g5 → pr_open · gate_pass (gate) · G5 passed
