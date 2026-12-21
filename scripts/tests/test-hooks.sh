@@ -86,7 +86,23 @@ echo "-- main session (orchestrator / human): ask for protected, allow the rest"
 expect ask   guard-files "main writes CLAUDE.md"                       "$(W - CLAUDE.md)"
 expect ask   guard-files "main writes .claude/settings.json"           "$(W - .claude/settings.json)"
 expect allow guard-files "main writes logs/execution-log.md"           "$(W - logs/execution-log.md)"
-expect allow guard-files "main writes work/FEAT-001-x/state.json"      "$(W - work/FEAT-001-x/state.json)"
+echo "-- main session, Phase 4 (ADR-0009): coordinate, don't build"
+expect deny  guard-files "main writes work/FEAT-001-x/state.json (only via state.sh)" "$(W - work/FEAT-001-x/state.json)"
+expect deny  guard-files "main Edit on state.json"                     "$(pj - Edit file_path "$(wp work/FEAT-001-x/state.json)")"
+expect ask   guard-files "main writes production code (SE-owned)"      "$(W - src/main/java/com/banking/app/X.java)"
+expect ask   guard-files "main writes story.md (PO-owned)"             "$(W - work/FEAT-001-x/story.md)"
+expect ask   guard-files "main writes design.md (PE-owned)"            "$(W - work/FEAT-001-x/design.md)"
+expect ask   guard-files "main writes an ADR (PE-owned)"               "$(W - docs/adr/0009-x.md)"
+expect ask   guard-files "main writes an acceptance test (QA-owned)"   "$(W - src/test/java/com/banking/app/acceptance/XAcceptanceTest.java)"
+expect ask   guard-files "main writes review.md (CR-owned)"            "$(W - work/FEAT-001-x/review.md)"
+expect ask   guard-files "main writes pom.xml (SE-owned)"              "$(W - pom.xml)"
+expect deny  guard-files "main writes work/FEAT-001-x/log.md (state.sh evidence)" "$(W - work/FEAT-001-x/log.md)"
+expect deny  guard-files "main edits a gate log (state.sh evidence)"   "$(pj - Edit file_path "$(wp work/FEAT-001-x/gates/G3-1.txt)")"
+expect deny  guard-files "main writes changes.diff (state.sh evidence)" "$(W - work/FEAT-001-x/changes.diff)"
+expect allow guard-files "main writes work/FEAT-001-x/pr-body.md"      "$(W - work/FEAT-001-x/pr-body.md)"
+expect allow guard-files "main writes work/FEAT-001-x/briefs/1-requirements.md" "$(W - work/FEAT-001-x/briefs/1-requirements.md)"
+expect allow guard-files "main writes docs/templates/review-report.md (no role owns it)" "$(W - docs/templates/review-report.md)"
+expect allow guard-files "main writes README.md"                       "$(W - README.md)"
 expect allow guard-files "main writes outside repo (user memory)"      "$(pj - Write file_path 'C:\Users\someone\.claude\memory\x.md')"
 expect deny  guard-files "main writes .git/config"                     "$(W - .git/config)"
 echo "-- unknown / built-in agents (agent substitution)"
@@ -149,7 +165,8 @@ expect deny  guard-shell "main: git push origin HEAD:master"            "$(B - '
 expect deny  guard-shell "main: git push origin feat:refs/heads/master" "$(B - 'git push origin feat:refs/heads/master')"
 expect deny  guard-shell "main: git push --mirror"                      "$(B - 'git push --mirror origin')"
 expect deny  guard-shell "main: git -C . push origin master"            "$(B - 'git -C . push origin master')"
-expect deny  guard-shell "main: git push (implicit) while on master"    "$(B - 'git push')"
+MB="$TMP/masterrepo"; git init -q -b master "$MB"       # own fixture: must not depend on this repo's checked-out branch
+expect deny  guard-shell "main: git push (implicit) while on master"    "$(B - 'git push' Bash "$(cygpath -w "$MB" 2>/dev/null || echo "$MB")")"
 expect deny  guard-shell "main: chained: git add -A && git push origin master" "$(B - 'git add -A && git push origin master')"
 expect deny  guard-shell "main: PowerShell tool: git push -f"           "$(B - 'git push -f origin feature/x' PowerShell)"
 FB="$TMP/featrepo"; git init -q -b feature/demo "$FB"   # unborn branch: symbolic-ref still resolves it
@@ -230,6 +247,21 @@ else FAIL=$((FAIL+1)); echo "  [FAIL] corrupted agent not reported"; printf '%s\
 out="$(SS software-engineer "$P" | CLAUDE_PROJECT_DIR="$P" bash "$H/inject-state.sh")"
 if [[ -z $out ]]; then PASS=$((PASS+1)); echo "  [PASS] role-agent session gets no injection (context comes from its brief)"
 else FAIL=$((FAIL+1)); echo "  [FAIL] role agent got injection"; fi
+# Phase 4: v1 state files (status shown, finished items hidden) and the branch of a repo without commits (D9)
+P2="$TMP/proj2"; mkdir -p "$P2/work/FEAT-001-a" "$P2/work/FEAT-002-b" "$P2/scripts" "$P2/.claude"
+cp "$ROOT/CLAUDE.md" "$P2/"; cp -r "$ROOT/scripts/gates" "$P2/scripts/"; cp -r "$ROOT/.claude/agents" "$P2/.claude/"
+echo '{"schema_version":1,"feature":"FEAT-001","stage":"g1_human","status":"waiting_human","loop":0}' > "$P2/work/FEAT-001-a/state.json"
+echo '{"schema_version":1,"feature":"FEAT-002","stage":"done","status":"done","loop":0}' > "$P2/work/FEAT-002-b/state.json"
+git -C "$P2" init -q -b master 2>/dev/null
+out="$(SS - "$P2" | CLAUDE_PROJECT_DIR="$P2" bash "$H/inject-state.sh")"
+if [[ $out == *"FEAT-001: stage=g1_human [waiting_human], fix loop=0/3"* && $out != *FEAT-002* && $out == *"branch master,"* ]]; then
+  PASS=$((PASS+1)); echo "  [PASS] v1 state: status shown, finished items hidden, branch of an empty repo is 'master':"; printf '%s\n' "$out" | grep -E 'Git:|FEAT' | sed 's/^/         /'
+else FAIL=$((FAIL+1)); echo "  [FAIL] v1 state / branch output unexpected:"; printf '%s\n' "$out"; fi
+echo '{"schema_version":1,"feature":"FEAT-001","stage":"implementation","status":"active","loop":4,"active_loop":"G3","loop_grants":{"G3":1,"G4":0,"G5":0}}' > "$P2/work/FEAT-001-a/state.json"
+out="$(SS - "$P2" | CLAUDE_PROJECT_DIR="$P2" bash "$H/inject-state.sh")"
+if [[ $out == *"FEAT-001: stage=implementation [active], fix loop=4/4 (G3)"* ]]; then
+  PASS=$((PASS+1)); echo "  [PASS] fix-loop cap includes loops granted by the human (4/4, not 4/3)"
+else FAIL=$((FAIL+1)); echo "  [FAIL] granted loops not reflected:"; printf '%s\n' "$out" | grep FEAT; fi
 
 echo
 echo "== format-java (PostToolUse Write|Edit|MultiEdit)"

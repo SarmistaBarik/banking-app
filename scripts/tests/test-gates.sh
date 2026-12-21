@@ -62,6 +62,27 @@ mkdir -p "$TMP/g1tpl"; cp "$ROOT/docs/templates/story.md" "$TMP/g1tpl/story.md"
 expect fail "unedited template"                                                    bash "$G/g1-story.sh" "$TMP/g1tpl"
 expect fail "missing story (fail closed)"                                          bash "$G/g1-story.sh" "$TMP/nope"
 
+echo; echo "== G2 design pre-check"
+design() { # dir  [sed-expression applied to a complete design]
+  mkdir -p "$1"; {
+    echo "# FEAT-900 Design: Demo"; echo; echo "- **Status:** Awaiting approval (G2)"
+    echo "- **Implements:** \`work/FEAT-900-demo/story.md\` (approved 2026-12-21)"; echo
+    for s in "1. Summary" "2. API contract" "3. Domain model changes" "4. Component changes by layer" "5. Error handling" \
+             "6. Concurrency and consistency" "7. Security considerations" "8. Test strategy"; do echo "## $s"; echo; echo "Filled in."; echo; done
+    echo "## 9. Task breakdown (for Software Engineer)"; echo; echo "1. [ ] Write a failing test for BR-1"; echo
+    echo "## 10. New dependencies"; echo; echo "None"; echo; echo "## 11. New ADRs"; echo; echo "None"; echo
+    echo "## 12. Risks and alternatives considered"; echo; echo "Few."
+  } > "$1/design.md"
+  [[ -z ${2:-} ]] || sed -i "$2" "$1/design.md"; }
+design "$TMP/g2ok";                                       expect pass "complete design"                                bash "$G/g2-design.sh" "$TMP/g2ok"
+mkdir -p "$TMP/g2tpl"; cp "$ROOT/docs/templates/design.md" "$TMP/g2tpl/design.md"
+expect fail "unedited template" --reason "placeholders|no tasks"                                                          bash "$G/g2-design.sh" "$TMP/g2tpl"
+design "$TMP/g2sec" '/^## 6\. Concurrency/d';             expect fail "section missing" --reason "missing sections: 'Concurrency'"     bash "$G/g2-design.sh" "$TMP/g2sec"
+design "$TMP/g2task" 's/^1\. \[ \] Write.*$//';           expect fail "empty task breakdown" --reason "no tasks"         bash "$G/g2-design.sh" "$TMP/g2task"
+design "$TMP/g2dep" '/^None$/d';                          expect fail "dependency/ADR sections left empty" --reason "New dependencies' section is empty" bash "$G/g2-design.sh" "$TMP/g2dep"
+design "$TMP/g2impl" '/Implements:/d';                    expect fail "story reference missing" --reason "Implements"    bash "$G/g2-design.sh" "$TMP/g2impl"
+expect fail "missing design (fail closed)" --reason "not evaluable"                                                       bash "$G/g2-design.sh" "$TMP/nope"
+
 echo; echo "== G4 acceptance gate (--no-build, fixture reports)"
 mk_proj() { # dir line_missed line_covered ac-list qa-result
   local p=$1; mkdir -p "$p/target/site/jacoco" "$p/src/test/java/demo/acceptance" "$p/work/F"
