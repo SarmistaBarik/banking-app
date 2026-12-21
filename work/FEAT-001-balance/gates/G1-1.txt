@@ -1,0 +1,9 @@
+$ bash scripts/gates/g1-story.sh work/FEAT-001-balance
+G1 story pre-check (work/FEAT-001-balance/story.md)
+  [PASS] 14 acceptance criteria
+  [PASS] 8 business rules
+  [PASS] no template placeholders left
+  [PASS] no unanswered open questions
+GATE G1: PASS
+
+exit 0

@@ -51,7 +51,11 @@ class ApplicationStartupAcceptanceTest {
       ResponseEntity<String> response = rest.getForEntity(path, String.class);
       String body = String.valueOf(response.getBody());
       if (path.startsWith("/actuator/health/")) {
-        // health sub-paths must not disclose component details either
+        // health sub-paths must not disclose component details either, and are plain 404 problems
+        assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(String.valueOf(response.getHeaders().getContentType()))
+            .as(path)
+            .startsWith("application/problem+json");
         assertThat(body).doesNotContain("components", "details", "diskSpace", "ping");
         continue;
       }
@@ -92,7 +96,8 @@ class ApplicationStartupAcceptanceTest {
   @Test
   @DisplayName("AC-9: edge - real HTTP percent-encoded invalid id is 400 not 404")
   void ac9_edge_realHttpInvalidId() {
-    ResponseEntity<String> response = rest.getForEntity("/accounts/AC%5F1", String.class);
+    ResponseEntity<String> response =
+        rest.getForEntity(java.net.URI.create("/accounts/AC%5F1"), String.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(response.getBody()).contains("The account identifier is invalid");
   }

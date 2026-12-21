@@ -52,6 +52,30 @@ class UnexpectedFailureAcceptanceTest {
   }
 
   @Test
+  @DisplayName("FEAT-001 AC-12: unexpected failure during a balance check does not leak internals")
+  void feat001Ac12_balanceFailureDoesNotLeak() throws Exception {
+    when(service.getAccount(any(AccountId.class)))
+        .thenThrow(new IllegalStateException("secret-internal-text com.banking.app.Internal"));
+
+    MvcResult result =
+        mvc.perform(get("/accounts/ACC-1/balance"))
+            .andExpect(status().isInternalServerError())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.detail").value("An unexpected error occurred."))
+            .andReturn();
+    assertThat(result.getResponse().getContentAsString())
+        .doesNotContain(
+            "secret-internal-text",
+            "IllegalStateException",
+            "com.banking",
+            "at ",
+            "trace",
+            "exception",
+            "amount",
+            "currency");
+  }
+
+  @Test
   @DisplayName("AC-13: edge - an Error-free RuntimeException with null message is also generic")
   void ac13_edge_nullMessage() throws Exception {
     when(service.getAccount(any(AccountId.class))).thenThrow(new NullPointerException());

@@ -1,0 +1,36 @@
+$ bash scripts/gates/g4-tests.sh work/FEAT-001-balance
+G4 acceptance gate (work/FEAT-001-balance, project /d/sarmista/banking-app)
+  [FAIL] mvn verify failed:
+         [INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.23 s -- in com.banking.app.acceptance.AccountLookupAcceptanceTest
+         [ERROR] Tests run: 6, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.885 s <<< FAILURE! -- in com.banking.app.acceptance.ApplicationStartupAcceptanceTest
+         [ERROR] com.banking.app.acceptance.ApplicationStartupAcceptanceTest.ac3_otherActuatorEndpointsDoNotExist -- Time elapsed: 0.146 s <<< FAILURE!
+         [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.748 s -- in com.banking.app.acceptance.BalanceAcceptanceTest
+         [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.087 s -- in com.banking.app.acceptance.ErrorHandlingAcceptanceTest
+         2026-12-21T18:30:00.706+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected error while handling request
+         2026-12-21T18:30:00.788+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected error while handling request
+         2026-12-21T18:30:00.816+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected error while handling request
+         [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.776 s -- in com.banking.app.acceptance.UnexpectedFailureAcceptanceTest
+         [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.073 s -- in com.banking.app.api.AccountControllerTest
+         [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.042 s -- in com.banking.app.api.AccountResponseTest
+         2026-12-21T18:30:00.994+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected framework error while handling request
+         2026-12-21T18:30:01.030+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected framework error while handling request
+         2026-12-21T18:30:01.038+05:30 ERROR 4864 --- [banking-app] [           main] c.banking.app.api.ApiExceptionHandler    : Unexpected error while handling request
+         [INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.145 s -- in com.banking.app.api.ApiExceptionHandlerTest
+         [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.016 s -- in com.banking.app.api.BalanceResponseTest
+         [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.366 s -- in com.banking.app.application.AccountQueryServiceTest
+         [INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.224 s -- in com.banking.app.domain.AccountIdTest
+         [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in com.banking.app.domain.AccountNotFoundExceptionTest
+         [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in com.banking.app.domain.AccountTest
+         [INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.054 s -- in com.banking.app.domain.MoneyTest
+         [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.150 s -- in com.banking.app.infrastructure.InMemoryAccountRepositoryTest
+         [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.021 s -- in com.banking.app.infrastructure.SampleAccountsTest
+         [ERROR] Failures: 
+         [ERROR]   ApplicationStartupAcceptanceTest.ac3_otherActuatorEndpointsDoNotExist:58 [/actuator/health/liveness] 
+  [PASS] 112 test case(s) executed
+  [PASS] 41 acceptance test case(s) executed
+  [PASS] line coverage 98.1% >= 80%
+  [PASS] all 14 ACs traced to acceptance tests
+  [FAIL] QA report result is not PASS (**Result:** FAIL)
+GATE G4: FAIL (2 check(s) failed)
+
+exit 1

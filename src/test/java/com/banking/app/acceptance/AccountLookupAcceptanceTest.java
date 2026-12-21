@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.banking.app.domain.Account;
 import com.banking.app.domain.AccountId;
 import com.banking.app.domain.AccountRepository;
+import com.banking.app.domain.Money;
+import java.net.URI;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,7 +32,6 @@ class AccountLookupAcceptanceTest {
 
   @BeforeEach
   void seed() {
-    repository.save(new Account(new AccountId("ACC-1")));
     repository.save(new Account(new AccountId(LONG_ID)));
     repository.save(new Account(new AccountId("7")));
   }
@@ -67,7 +68,7 @@ class AccountLookupAcceptanceTest {
       assertThat(again).isEqualTo(first);
     }
     assertThat(repository.findById(new AccountId("ACC-1")))
-        .contains(new Account(new AccountId("ACC-1")));
+        .contains(new Account(new AccountId("ACC-1"), Money.of("100.00")));
   }
 
   @Test
@@ -95,12 +96,11 @@ class AccountLookupAcceptanceTest {
   @Test
   @DisplayName("AC-9: identifier with a disallowed character is rejected as invalid")
   void ac9_disallowedCharacterRejected() throws Exception {
-    for (String bad : new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%2F1"}) {
-      MvcResult result = mvc.perform(get("/accounts/" + bad)).andReturn();
-      assertThat(result.getResponse().getStatus()).as(bad).isIn(400, 404);
-      if (!bad.equals("AC%2F1")) {
-        assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
-      }
+    for (String bad :
+        new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%5F1", "AC%2F1"}) {
+      MvcResult result = mvc.perform(get(URI.create("/accounts/" + bad))).andReturn();
+      // AC%2F1 is an encoded slash: Tomcat/Spring treat it as a path-level rejection (observed)
+      assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
       assertThat(result.getResponse().getContentAsString())
           .as(bad)
           .doesNotContain("com.banking", "Exception", "trace");
