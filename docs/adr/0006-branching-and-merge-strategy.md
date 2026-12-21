@@ -1,6 +1,6 @@
 # ADR-0006: Branching and merge strategy
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0010](0010-branching-and-merge-strategy-with-remote.md) (2026-12-21)
 - **Date:** 2026-12-20
 - **Deciders:** Human (project owner)
 

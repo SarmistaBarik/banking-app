@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "banking-app/workflow-state/v1",
+  "title": "Feature workflow state (work/<FEATURE>/state.json)",
+  "description": "Written ONLY by scripts/workflow/state.sh. Validated on every read. Protected harness file (ADR-0009).",
+  "type": "object",
+  "required": ["schema_version", "feature", "slug", "title", "mode", "stage", "status", "loop", "active_loop",
+               "loops", "loop_grants", "branch", "base", "request", "created", "updated", "stage_entered",
+               "runs", "gates", "pr", "escalations", "history"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "feature": { "type": "string", "pattern": "^(FEAT|DRYRUN)-[0-9]{3}$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "title": { "type": "string" },
+    "mode": { "enum": ["normal", "dry-run"] },
+    "stage": { "enum": ["requirements", "g1_check", "g1_human", "design", "g2_check", "g2_human",
+                        "implementation", "g3", "acceptance", "g4", "review", "g5", "pr_open", "g6_human",
+                        "done", "abandoned"] },
+    "status": { "enum": ["active", "waiting_human", "fix_required", "escalated", "done", "abandoned"] },
+    "loop": { "type": "integer", "minimum": 0 },
+    "active_loop": { "enum": [null, "G3", "G4", "G5"] },
+    "loops": {
+      "type": "object", "required": ["G3", "G4", "G5"], "additionalProperties": false,
+      "properties": { "G3": { "type": "integer", "minimum": 0 }, "G4": { "type": "integer", "minimum": 0 },
+                      "G5": { "type": "integer", "minimum": 0 } }
+    },
+    "loop_grants": {
+      "type": "object", "required": ["G3", "G4", "G5"], "additionalProperties": false,
+      "properties": { "G3": { "type": "integer", "minimum": 0 }, "G4": { "type": "integer", "minimum": 0 },
+                      "G5": { "type": "integer", "minimum": 0 } }
+    },
+    "branch": { "type": ["string", "null"] },
+    "base": { "type": "string" },
+    "request": { "type": "string" },
+    "created": { "type": "string" },
+    "updated": { "type": "string" },
+    "stage_entered": { "type": "string" },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["stage", "agent", "status", "at", "guard_blocks"], "additionalProperties": false,
+        "properties": {
+          "stage": { "type": "string" }, "agent": { "type": "string" }, "status": { "type": "string" },
+          "at": { "type": "string" }, "guard_blocks": { "type": "integer", "minimum": 0 },
+          "summary": { "type": "string" }, "brief": { "type": "string" }
+        }
+      }
+    },
+    "gates": {
+      "type": "object", "required": ["G1", "G2", "G3", "G4", "G5", "G6"], "additionalProperties": false,
+      "properties": {
+        "G1": { "$ref": "#/$defs/gate" }, "G2": { "$ref": "#/$defs/gate" }, "G3": { "$ref": "#/$defs/gate" },
+        "G4": { "$ref": "#/$defs/gate" }, "G5": { "$ref": "#/$defs/gate" }, "G6": { "$ref": "#/$defs/gate" }
+      }
+    },
+    "pr": {
+      "type": "object", "required": ["url", "number", "state"], "additionalProperties": false,
+      "properties": { "url": { "type": ["string", "null"] }, "number": { "type": ["integer", "null"] },
+                      "state": { "enum": [null, "open", "merged", "closed"] } }
+    },
+    "escalations": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["at", "stage", "reason", "human_decision"], "additionalProperties": false,
+        "properties": { "at": { "type": "string" }, "stage": { "type": "string" }, "reason": { "type": "string" },
+                        "human_decision": { "type": ["string", "null"] } }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["at", "from", "to", "event", "actor"], "additionalProperties": false,
+        "properties": { "at": { "type": "string" }, "from": { "type": "string" }, "to": { "type": "string" },
+                        "event": { "type": "string" }, "actor": { "enum": ["orchestrator", "human", "gate", "agent"] },
+                        "detail": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "gate": {
+      "type": "object", "required": ["kind", "result", "checks", "approval"], "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["human", "auto"] },
+        "result": { "enum": ["pending", "pass", "fail", "not_evaluable"] },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["at", "script", "exit", "output"], "additionalProperties": false,
+            "properties": { "at": { "type": "string" }, "script": { "type": "string" },
+                            "exit": { "type": "integer" }, "output": { "type": "string" } }
+          }
+        },
+        "approval": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "required": ["decision", "at", "by", "evidence", "artifacts"], "additionalProperties": false,
+              "properties": {
+                "decision": { "const": "approved" }, "at": { "type": "string" }, "by": { "const": "human" },
+                "evidence": { "type": "string", "minLength": 1 },
+                "artifacts": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

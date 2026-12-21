@@ -1,6 +1,7 @@
 # Agentic Development Architecture
 
-> Status: Accepted (see [ADR-0002](../adr/0002-agentic-development-architecture.md)). Last updated 2026-12-20.
+> Status: Accepted (see [ADR-0002](../adr/0002-agentic-development-architecture.md)). Last updated 2026-12-21 (Phase 4:
+> orchestrator, see [orchestrator.md](orchestrator.md)).
 
 ## 1. Guiding principle
 
@@ -45,11 +46,15 @@ The orchestrator is the **main session**, not a subagent, because Claude Code su
 
 1. **Read state:** `work/FEAT-xxx/state.json` (current stage, gate results, loop counters).
 2. **Route:** delegate to the right agent with a brief of file paths plus the task (paths, not pasted content).
-3. **Run gates:** execute deterministic gate scripts and interpret the results.
+3. **Run gates:** through `state.sh gate`, which runs the gate script and records the result.
 4. **Manage loops:** send failures back to the right agent. Max **3** iterations, then escalate to the human.
 5. **Request approval:** at human gates, summarise and ask explicitly.
-6. **Record:** update `state.json`, append to the logs, commit the stage.
+6. **Record:** request each transition from `scripts/workflow/state.sh`, the only writer of `state.json`
+   (it refuses illegal transitions and writes the logs); commit when it prints `COMMIT:`.
 7. **Never** writes production code, tests, requirements or designs itself.
+
+The orchestrator *requests* transitions; the state machine *enforces* them ([ADR-0009](../adr/0009-workflow-state-machine-for-orchestration.md)).
+Full procedure, transition table and failure handling: [orchestrator.md](orchestrator.md).
 
 ## 4. Agents
 
@@ -100,13 +105,18 @@ prompt-only until the Phase 3 hooks. Dry-run evidence: `logs/phase-2-agent-dry-r
 
 ```
 work/FEAT-001-deposit/
-  state.json     ← source of truth: stage, gate results, loop counters
-  story.md       ← PO
-  design.md      ← PE
-  qa-report.md   ← QA
-  review.md      ← Code Reviewer
-  security.md    ← Security Reviewer
-  log.md         ← append-only feature log
+  state.json               ← source of truth: stage, gate results, loop counters, approvals (state.sh only)
+  log.md                   ← append-only feature log (state.sh)
+  briefs/NN-<stage>-<agent>.md ← handoff briefs (orchestrator)
+  gates/<G>-<n>.txt        ← full output of each gate run (state.sh)
+  story.md                 ← PO
+  design.md                ← PE
+  implementation-notes.md  ← SE
+  qa-report.md             ← QA
+  changes.diff             ← diff for the reviewers (state.sh, on entering review)
+  review.md                ← Code Reviewer
+  security.md              ← Security Reviewer
+  pr-body.md               ← PR description (orchestrator)
 ```
 
 Why files: subagents start cold, files avoid paraphrase loss, they are durable and auditable in git,
@@ -120,7 +130,7 @@ Every brief follows `docs/templates/handoff-brief.md`: **Inputs · Task · Outpu
 |---|---|---|
 | `CLAUDE.md` | Purpose, conventions, workflow rules, project map (target < 150 lines) | Always (main session) |
 | `.claude/agents/*.md` | Role, boundaries, output format | When that agent runs |
-| `.claude/skills/*` | Procedures (`/feature`, `/adr`, `/gate`, `/retro`) | When invoked |
+| `.claude/skills/*` | Procedures: `/feature` (Phase 4); `/adr`, `/gate`, `/retro` planned | When invoked |
 | `work/FEAT-xxx/*` | Stage artifacts | By path, only as needed |
 | `docs/` | Architecture, ADRs, requirements | On demand |
 
@@ -129,14 +139,15 @@ a `SessionStart` hook injects current state; everything important lives in files
 
 ## 7. Claude Code mechanisms
 
-Implemented in Phase 3; details, policy tables and test instructions in [harness.md](harness.md).
+Hooks: Phase 3, details in [harness.md](harness.md). Orchestration: Phase 4, details in [orchestrator.md](orchestrator.md).
 
 | Mechanism | Use |
 |---|---|
-| Hooks | `PreToolUse` path guards per stage, block force-push / direct push to `master` / secrets; `PostToolUse` Java formatting; `SubagentStop` logging; `SessionStart` state injection |
-| Skills | `/feature`, `/adr`, `/gate`, `/retro` |
+| Hooks | `PreToolUse` path guards per agent, block force-push / direct push to `master` / secrets; `PostToolUse` Java formatting; `SubagentStop` logging; `SessionStart` state injection |
+| Skills | `/feature` (exists); `/adr`, `/gate`, `/retro` (planned) |
 | Subagents | The six roles |
-| MCP | Phase 7: custom workflow-state server (`get_state`, `advance_stage`, `record_gate`, which refuses illegal transitions); Git hosting MCP for PR/MR |
+| Workflow script | `scripts/workflow/state.sh`: deterministic state machine, only writer of `state.json` (ADR-0009) |
+| MCP | Phase 7: workflow-state server reusing the `state.js` transition logic; Git hosting MCP for PR/MR |
 
 ## 8. Repository structure
 
@@ -148,16 +159,18 @@ banking-app/
 ├── .claude/
 │   ├── settings.json        # hooks, permissions (committed)
 │   ├── agents/              # six subagent definitions
-│   ├── skills/              # feature/, adr/, gate/, retro/
+│   ├── skills/feature/      # /feature: SKILL.md, stages.md, briefs.md, recovery.md (adr/, gate/, retro/ planned)
 │   └── hooks/               # bash hook scripts
 ├── docs/
 │   ├── requirements/
 │   ├── architecture/
 │   ├── adr/
 │   └── templates/
-├── work/                    # one folder per feature
-├── logs/execution-log.md
+├── work/                    # one folder per feature (work/DRYRUN-*/ gitignored)
+├── logs/                    # execution-log.md, agent-runs.jsonl, guard-decisions.jsonl
 ├── scripts/gates/           # bash gate scripts
+├── scripts/workflow/        # state.sh, state.js, state.schema.json
+├── scripts/tests/           # harness self-tests
 ├── tools/workflow-mcp/      # Phase 7
 ├── pom.xml, mvnw            # Phase 5
 └── src/                     # Phase 5+
@@ -167,8 +180,9 @@ banking-app/
 
 ## 9. Version control
 
-See [ADR-0006](../adr/0006-branching-and-merge-strategy.md): `master` trunk, `feature/FEAT-NNN-*` branches,
-one Conventional Commit per stage, merge via PR/MR only (= gate G6).
+See [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md) (supersedes ADR-0006): `master` trunk
+(protected on GitHub), `feature/FEAT-NNN-*` and `chore/<topic>` branches, one Conventional Commit per stage,
+merge via PR only (= gate G6). Agents never push; the orchestrator pushes only with the human's approval for that push.
 
 ## 10. Incremental roadmap
 

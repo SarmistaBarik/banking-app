@@ -14,6 +14,8 @@ Owner: the **Principal Engineer** agent drafts; the **human** approves (gate G2)
 | [0003](0003-use-maven-as-build-tool.md) | Use Maven as build tool | Accepted |
 | [0004](0004-bash-for-hooks-and-gate-scripts.md) | Bash for hooks and gate scripts | Accepted |
 | [0005](0005-in-memory-persistence-initially.md) | In-memory persistence initially | Accepted |
-| [0006](0006-branching-and-merge-strategy.md) | Branching and merge strategy | Accepted |
+| [0006](0006-branching-and-merge-strategy.md) | Branching and merge strategy | Superseded by ADR-0010 |
 | [0007](0007-hook-based-enforcement-of-agent-boundaries.md) | Hook-based enforcement of agent boundaries | Accepted (with conditions) |
 | [0008](0008-node-json-helper-for-hooks.md) | Node.js JSON helper for hook scripts | Accepted (with conditions) |
+| [0009](0009-workflow-state-machine-for-orchestration.md) | Workflow state machine for orchestration | Accepted |
+| [0010](0010-branching-and-merge-strategy-with-remote.md) | Branching and merge strategy with a remote | Accepted |

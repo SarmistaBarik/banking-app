@@ -1,7 +1,7 @@
 # FEAT-NNN <Code | Security> Review
 
 - **Reviewer:** <Code Reviewer | Security Reviewer> agent
-- **Iteration:** n / 3
+- **Fix loop:** n / 3  (0 = initial review; n = re-review after the n-th G5 fix loop)
 - **Scope:** commits `<base>..<head>` on `feature/FEAT-NNN-*`
 - **Date:** YYYY-MM-DD
 

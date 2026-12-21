@@ -48,12 +48,27 @@ allowed_desc() {
   esac
 }
 
+owner_of() { # relpath -> prints the owning role, returns 1 if no role owns it
+  local a
+  for a in $SIX_AGENTS; do allowed_for "$a" "$1" && { echo "$a"; return 0; }; done
+  return 1
+}
+
 # ---- Main session (orchestrator or human-driven): protect harness, ask the human -----------
+# Phase 4 (ADR-0009): the orchestrator coordinates and never builds. Workflow state changes only through
+# scripts/workflow/state.sh (deny), and writing a role's artifact needs the human's approval (ask).
 if [[ -z $AGENT ]]; then
   if (( UNRESOLVED )); then ask "path '$TARGET' contains '..' and cannot be validated - approve only if intended"; fi
   if (( INSIDE )); then
     [[ $REL == .git || $REL == .git/* ]] && deny "direct writes into .git/ are never allowed"
     is_protected "$REL" && ask "'$REL' is protected harness configuration. Approve only if you (the human) asked for this change."
+    [[ $REL == work/*/state.json ]] && deny "workflow state is changed only through 'bash scripts/workflow/state.sh' (ADR-0009), never edited directly"
+    case "$REL" in work/*/log.md|work/*/gates/*|work/*/changes.diff)
+      deny "'$REL' is workflow evidence written only by 'bash scripts/workflow/state.sh' (ADR-0009); it is never edited directly" ;;
+    esac
+    if owner="$(owner_of "$REL")"; then
+      ask "'$REL' is owned by the $owner agent; the orchestrator delegates instead of writing it. Approve only if you (the human) asked for this change."
+    fi
   fi
   exit 0
 fi

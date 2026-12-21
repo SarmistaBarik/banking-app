@@ -21,15 +21,20 @@ ROOT_RAW="${CLAUDE_PROJECT_DIR:-${HP[2]:-}}"
 cd "$ROOT_RAW" 2>/dev/null || exit 0
 
 phase="$(grep -m1 -E '^\*\*Current phase:\*\*' CLAUDE.md 2>/dev/null | sed -E 's/^\*\*Current phase:\*\* *//; s/\..*$//')"
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+branch="$(git symbolic-ref --short -q HEAD 2>/dev/null)" || branch="$(git rev-parse --short HEAD 2>/dev/null || echo '?') (detached)"
+[[ -n $branch ]] || branch='?'
 dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
 
 items=""
 for f in work/*/state.json; do
   [[ -f $f ]] || continue
-  v="$(node "$HOOKS_LIB_DIR/hookjson.js" get feature stage loop < "$f" 2>/dev/null)" || { items+=$'\n'"  - $f: UNREADABLE state.json"; continue; }
+  v="$(node "$HOOKS_LIB_DIR/hookjson.js" get feature stage loop status active_loop loop_grants.G3 loop_grants.G4 loop_grants.G5 < "$f" 2>/dev/null)" \
+    || { items+=$'\n'"  - $f: UNREADABLE state.json"; continue; }
   IFS=$'\x1e' read -r -d '' -a s <<< "$v" || true
-  items+=$'\n'"  - ${s[0]:-$(basename "$(dirname "$f")")}: stage=${s[1]:-?}, fix loop=${s[2]:-0}/3"
+  case "${s[3]:-}" in done|abandoned) continue ;; esac
+  cap=3   # fix-loop cap = 3 + loops the human granted for the active loop's gate
+  case "${s[4]:-}" in G3) cap=$((3 + ${s[5]:-0})) ;; G4) cap=$((3 + ${s[6]:-0})) ;; G5) cap=$((3 + ${s[7]:-0})) ;; esac
+  items+=$'\n'"  - ${s[0]:-$(basename "$(dirname "$f")")}: stage=${s[1]:-?}${s[3]:+ [${s[3]}]}, fix loop=${s[2]:-0}/${cap}${s[4]:+ (${s[4]})} (details: bash scripts/workflow/state.sh show ${f%/state.json})"
 done
 [[ -n $items ]] || items=" none"
 

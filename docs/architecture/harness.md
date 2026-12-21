@@ -1,7 +1,9 @@
 # Harness Engineering: Hooks and Quality Gates
 
-> Status: Phase 3. Decisions: [ADR-0007](../adr/0007-hook-based-enforcement-of-agent-boundaries.md) (enforcement policy),
-> [ADR-0008](../adr/0008-node-json-helper-for-hooks.md) (JSON parsing). Evidence: [logs/phase-3-harness-tests.md](../../logs/phase-3-harness-tests.md).
+> Status: Phase 3, extended in Phase 4. Decisions: [ADR-0007](../adr/0007-hook-based-enforcement-of-agent-boundaries.md) (enforcement policy),
+> [ADR-0008](../adr/0008-node-json-helper-for-hooks.md) (JSON parsing), [ADR-0009](../adr/0009-workflow-state-machine-for-orchestration.md)
+> (workflow state machine, main-session policy). Evidence: [logs/phase-3-harness-tests.md](../../logs/phase-3-harness-tests.md).
+> The workflow state machine itself is documented in [orchestrator.md](orchestrator.md).
 
 The harness is the **deterministic shell around the probabilistic agents**. Agent prompts *ask* for
 correct behaviour; the harness *enforces* it with official Claude Code mechanisms: hooks configured in
@@ -19,7 +21,7 @@ correct behaviour; the harness *enforces* it with official Claude Code mechanism
 
 | Tool | Needed by | If missing |
 |---|---|---|
-| **Node.js** (any LTS) on `PATH` | Hooks (JSON parsing via `.claude/hooks/lib/hookjson.js`) | Guards **fail closed**: every Write/Edit/Bash call is blocked. The SessionStart hook prints a warning. Logging/injection degrade silently. |
+| **Node.js** (any LTS) on `PATH` | Hooks (JSON parsing via `.claude/hooks/lib/hookjson.js`); workflow script `scripts/workflow/state.sh` (Phase 4) | Guards **fail closed**: every Write/Edit/Bash call is blocked. The SessionStart hook prints a warning. Logging/injection degrade silently. `state.sh` refuses with exit 3. |
 | bash (Git Bash on Windows), git | Hooks and gates | Hooks can't run |
 | JDK 17+ and Maven (or `./mvnw`) | Gates G3/G4 | Gates fail closed ("not evaluable") |
 
@@ -36,6 +38,7 @@ Gate scripts do **not** need Node.js, so they run in a plain Maven CI image.
 | H5 | `.claude/hooks/inject-state.sh` | `SessionStart` | Inject phase, git, work items, agent health | never blocks |
 | G0 | `scripts/gates/lint-agents.sh` | gate / H5 | Agent-definition header validation | exit 1 |
 | G1 | `scripts/gates/g1-story.sh` | gate | Story ready for human approval | exit 1 |
+| G2 | `scripts/gates/g2-design.sh` | gate | Design ready for human approval (Phase 4) | exit 1 |
 | G3 | `scripts/gates/g3-build.sh` | gate | Compile, tests, `spotless:check` | exit 1 |
 | G4 | `scripts/gates/g4-tests.sh` | gate | `mvn verify`, tests really ran, JaCoCo line ≥ 80 %, AC traceability, QA PASS | exit 1 |
 | G5 | `scripts/gates/g5-review.sh` | gate | Both reviews APPROVE and no blocker/major finding | exit 1 |
@@ -82,10 +85,25 @@ in the ownership table? → allow, else **deny with the list of allowed paths** 
 |---|---|---|
 | Role agent | deny | ownership table |
 | Built-in/unknown agent (e.g. `general-purpose`) | deny | **deny inside the repo**; allowed outside (e.g. `statusline-setup` editing user settings) |
-| Main session (orchestrator or human) | **ask**: the human approves each change | allow (`.git/**` always denied) |
+| Main session (orchestrator or human) | **ask**: the human approves each change | see the next table (`.git/**` always denied) |
+
+Main-session decision order (Phase 4, ADR-0009), for paths inside the project:
+
+| Target | Decision | Why |
+|---|---|---|
+| path with unresolved `..` | ask | cannot be validated |
+| `.git/**` | **deny** | never written directly |
+| protected harness file (list above) | ask | the human is the authority over the harness |
+| `work/*/state.json` | **deny** | workflow state changes only through `scripts/workflow/state.sh` |
+| `work/*/log.md`, `work/*/gates/**`, `work/*/changes.diff` | **deny** | workflow evidence written only by `state.sh` |
+| any path a role agent owns (table above) | ask, naming the owner | the orchestrator delegates instead of building |
+| anything else (e.g. `work/*/briefs/**`, `work/*/pr-body.md`) | allow | coordination files |
 
 *Why "ask" for the main session:* the human is the authority over the harness. Blocking would break normal
-work; allowing silently would let an orchestrator rewrite its own rules. "Ask" routes the decision to the human.
+work (the human also drives the main session); allowing silently would let an orchestrator rewrite its own rules
+or quietly do a role's work. "Ask" routes the decision to the human. `state.json` and the evidence files are denied
+outright because no legitimate main-session edit exists: `state.sh` writes them as a child process, not through a
+file tool.
 In headless (`-p`) runs there is no human, so "ask" resolves to **not allowed** (fail closed).
 
 Paths are normalised (backslashes, case, `/d/…` ↔ `d:/…`, `./`, `//`) and matched case-insensitively.
@@ -136,12 +154,17 @@ For the main session only (role agents get their context from the brief), it pri
 
 ```
 ## Harness context (injected by the SessionStart hook)
-- Roadmap phase: 3 (Harness)
-- Git: branch master, 0 uncommitted change(s)
-- Active work items: FEAT-001: stage=design, fix loop=1/3      (from work/*/state.json, schema in Phase 4)
+- Roadmap phase: 4 (Orchestrator)
+- Git: branch feature/FEAT-001-balance, 0 uncommitted change(s)
+- Active work items:
+  - FEAT-001: stage=g4 [active], fix loop=1/4 (G5) (details: bash scripts/workflow/state.sh show work/FEAT-001-balance)
 - Agent definitions: OK (6/6 valid)                             (or the G0 lint failures)
 ```
 
+Work items come from `work/*/state.json` (fields `feature`, `stage`, `status`, `loop`, `active_loop`,
+`loop_grants`); the cap shown is the real one, 3 plus the loops the human granted for the active loop's gate
+(here one extra G5 loop). Items whose status is `done` or `abandoned` are hidden. The branch is read with `git symbolic-ref` (so an unborn branch still shows its
+name; a detached HEAD shows the short hash). The phase comes from the `**Current phase:**` line of `CLAUDE.md`.
 This is how a fresh or compacted session knows where the workflow stands without the human re-explaining.
 
 ## 8. Quality gates (`scripts/gates/`)
@@ -159,6 +182,12 @@ Notable checks:
 - **G5 doesn't trust the verdict:** an APPROVE with a blocker/major row in its own findings table fails.
 - **G1 is a pre-check, not the approval:** it verifies the story is *ready* (ACs, BRs, no placeholders, no unanswered
   questions); the human still approves.
+- **G2 is a pre-check too (Phase 4):** required design sections present (Summary, API contract, Domain model, Error
+  handling, Concurrency, Security, Test strategy, Task breakdown, New dependencies, New ADRs), no template
+  placeholders, at least one `1. [ ] …` task, the dependency and ADR sections filled in (`None` counts), and a
+  `- **Implements:** …story.md` line. The human still approves.
+- In the `/feature` workflow, gates are run by `scripts/workflow/state.sh gate`, which records the exit code and
+  keeps the output under `work/<F>/gates/` ([orchestrator.md](orchestrator.md)).
 
 ## 9. How to test
 
@@ -177,8 +206,9 @@ A probe call that the model itself declines is reported as **INCONCLUSIVE** (hoo
 
 | What | Command | Covers |
 |---|---|---|
-| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 114 cases: allow/deny/ask for every role, protected files, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library), logging, contract retry, session injection |
-| Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | Fixture pass/fail cases for G0, G1, G3, G4, G5 |
+| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 135 cases: allow/deny/ask for every role, protected files, main-session `state.json`/evidence deny and role-file ask, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library, missing Node.js), logging, contract retry, session injection (status, real loop cap, hidden done items) |
+| Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | 34 fixture pass/fail cases for G0, G1, G2, G3, G4, G5 |
+| Workflow state machine (offline) | `bash scripts/tests/test-workflow.sh` | 108 cases: every transition, guard and refusal, loop cap and grants, approval hashes and invalidation, ADR acceptance, dry-run, logs, Node-missing fail-closed; runs a copy of `scripts/workflow/` in a throwaway repo with fake gates |
 | Gates with real Maven | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | Real JUnit 5 + JaCoCo + Spotless project: G3/G4 pass and fail, format-java formatting and syntax-error feedback |
 | Live, through Claude Code (uses API credits, about $0.30) | `bash scripts/tests/probe-hooks-live.sh` | 20 probe cases for all six roles + 4 production-path cases (delegation, orchestrator push and protected write) + integrity checks; runs in a disposable copy with **all git remotes removed** |
 
@@ -193,8 +223,13 @@ picked up, restart the session. Agent definitions, by contrast, load only at sta
 ## 10. Known limitations
 
 - **Not a security sandbox** (§0): only Claude Code tool calls are guarded.
-- The main session's own role ("coordinate, don't build") is still prompt-enforced; only harness files are guarded for it.
-- The protected-file shell heuristic for the main session is best effort (H1 is authoritative for file tools).
+- The main session's own role ("coordinate, don't build") is now **partly** enforced: H1 denies direct writes to
+  `work/*/state.json` and the state.sh evidence files, and asks before any write to a role-owned path (§3). It is not fully enforced: an "ask" can be
+  approved, and shell commands are not covered by the ownership table.
+- The protected-file shell heuristic for the main session (H2) is best effort and does **not** detect writes made by
+  interpreters (a `python`/`node` script or heredoc editing a protected file). Observed in Phase 4: one orchestrator
+  edit to `scripts/tests/test-workflow.sh` via a python heredoc produced no ask. H1 remains authoritative only for
+  file tools (Write/Edit/MultiEdit/NotebookEdit).
 - Maven runs plugins that can execute code; the agent allowlist blocks `exec:`/`antrun:` but not a malicious `pom.xml` plugin.
   `pom.xml` changes are reviewed at G5 and need human approval for new dependencies.
 - Path matching is case-insensitive (correct on Windows; on Linux `Work/x/review.md` would match `work/*/review.md`).
