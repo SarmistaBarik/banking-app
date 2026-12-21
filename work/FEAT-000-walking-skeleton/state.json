@@ -4,7 +4,7 @@
   "slug": "walking-skeleton",
   "title": "Walking skeleton",
   "mode": "normal",
-  "stage": "design",
+  "stage": "implementation",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-000 walking-skeleton",
   "created": "2026-12-21T11:31:22.611Z",
-  "updated": "2026-12-21T11:37:58.028Z",
-  "stage_entered": "2026-12-21T11:37:58.026Z",
+  "updated": "2026-12-21T11:45:08.661Z",
+  "stage_entered": "2026-12-21T11:45:08.659Z",
   "runs": [
     {
       "stage": "requirements",
@@ -42,6 +42,15 @@
       "guard_blocks": 0,
       "summary": "Q5 folded in (case-sensitive); BR-2 updated; AC-14 added; no open questions",
       "brief": "work/FEAT-000-walking-skeleton/briefs/02-requirements-product-owner.md"
+    },
+    {
+      "stage": "design",
+      "agent": "principal-engineer",
+      "status": "DONE",
+      "at": "2026-12-21T11:41:46.634Z",
+      "guard_blocks": 0,
+      "summary": "Design written: GET /accounts/{id} skeleton, no new ADRs, deps per planning §8; S1 ASCII letters to confirm at G2",
+      "brief": "work/FEAT-000-walking-skeleton/briefs/03-design-principal-engineer.md"
     }
   ],
   "gates": {
@@ -74,9 +83,24 @@
     },
     "G2": {
       "kind": "human",
-      "result": "pending",
-      "checks": [],
-      "approval": null
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-21T11:41:53.443Z",
+          "script": "g2-design.sh",
+          "exit": 0,
+          "output": "G2 design pre-check (work/FEAT-000-walking-skeleton/design.md)\n  [PASS] all required sections present\n  [PASS] every required section has content\n  [PASS] no template placeholders left\n  [PASS] no TBD/TODO markers\n  [PASS] 10 task(s) in the breakdown\n  [PASS] new dependencies stated\n  [PASS] new ADRs stated\n  [PASS] design names this feature's story (FEAT-000-walking-skeleton)\nGATE G2: PASS"
+        }
+      ],
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-21T11:45:08.659Z",
+        "by": "human",
+        "evidence": "Approve (G2 design incl. dependencies: Spring Boot parent 3.5.16 + web/validation/actuator/test starters + Boot Maven plugin, JaCoCo 0.8.14, Spotless 2.46.1, google-java-format 1.28.0; ASCII-only identifier letters)",
+        "artifacts": {
+          "work/FEAT-000-walking-skeleton/design.md": "ef7b6bda7bb549e8ff99c723e4026b3b1cf67933a3aaf4f490584d57b61f3d4c"
+        }
+      }
     },
     "G3": {
       "kind": "auto",
@@ -157,6 +181,30 @@
       "event": "approved",
       "actor": "human",
       "detail": "G1: Approve"
+    },
+    {
+      "at": "2026-12-21T11:41:46.636Z",
+      "from": "design",
+      "to": "g2_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "principal-engineer"
+    },
+    {
+      "at": "2026-12-21T11:41:53.450Z",
+      "from": "g2_check",
+      "to": "g2_human",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G2 passed"
+    },
+    {
+      "at": "2026-12-21T11:45:08.659Z",
+      "from": "g2_human",
+      "to": "implementation",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G2: Approve (G2 design incl. dependencies: Spring Boot parent 3.5.16 + web/validation/actuator/test starters + Boot Maven plugin, JaCoCo 0.8.14, Spotless 2.46.1, google-java-format 1.28.0; ASCII-only identifier letters)"
     }
   ]
 }
