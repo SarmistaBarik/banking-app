@@ -9,7 +9,8 @@ public record Money(BigDecimal amount) {
   public static final String CURRENCY = "EUR";
 
   public Money {
-    if (amount == null || amount.signum() < 0 || amount.scale() > 2) {
+    // A negative scale (1E+999999999) is refused before setScale would expand it to a huge number.
+    if (amount == null || amount.signum() < 0 || amount.scale() < 0 || amount.scale() > 2) {
       throw new InvalidAmountException();
     }
     amount = amount.setScale(2, RoundingMode.UNNECESSARY);

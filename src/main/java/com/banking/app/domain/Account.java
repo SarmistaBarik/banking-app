@@ -18,4 +18,9 @@ public record Account(AccountId id, Money balance) {
   public Account withBalance(Money newBalance) {
     return new Account(id, newBalance);
   }
+
+  /** A copy of this account with the amount added (BR-7). */
+  public Account deposit(Money amount) {
+    return withBalance(balance.plus(amount));
+  }
 }

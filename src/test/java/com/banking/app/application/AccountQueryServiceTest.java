@@ -27,6 +27,7 @@ class AccountQueryServiceTest {
     when(repository.findById(id)).thenReturn(Optional.of(account));
     assertThat(service.getAccount(id)).isEqualTo(account);
     verify(repository, never()).save(any());
+    verify(repository, never()).update(any(), any());
   }
 
   @Test
@@ -36,5 +37,6 @@ class AccountQueryServiceTest {
         .isInstanceOfSatisfying(
             AccountNotFoundException.class, ex -> assertThat(ex.id()).isEqualTo(id));
     verify(repository, never()).save(any());
+    verify(repository, never()).update(any(), any());
   }
 }

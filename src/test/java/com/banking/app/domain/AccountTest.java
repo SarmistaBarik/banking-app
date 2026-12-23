@@ -36,6 +36,13 @@ class AccountTest {
   }
 
   @Test
+  void shouldReturnIncreasedCopy_whenDeposit() {
+    Account original = new Account(id, Money.of("100.00"));
+    assertThat(original.deposit(Money.of("50.25"))).isEqualTo(new Account(id, Money.of("150.25")));
+    assertThat(original.balance()).isEqualTo(Money.of("100.00"));
+  }
+
+  @Test
   void shouldBeEqual_whenIdAndBalanceEqual() {
     assertThat(new Account(id, Money.of("1.00"))).isEqualTo(new Account(id, Money.of("1.0")));
     assertThat(new Account(id, Money.of("1.00"))).isNotEqualTo(new Account(id, Money.of("2.00")));

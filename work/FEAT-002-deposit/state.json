@@ -4,8 +4,8 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "implementation",
-  "status": "escalated",
+  "stage": "acceptance",
+  "status": "active",
   "loop": 0,
   "active_loop": null,
   "loops": {
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:54:41.537Z",
-  "stage_entered": "2026-12-23T05:32:46.068Z",
+  "updated": "2026-12-23T06:00:22.960Z",
+  "stage_entered": "2026-12-23T06:00:22.958Z",
   "runs": [
     {
       "stage": "requirements",
@@ -51,6 +51,15 @@
       "guard_blocks": 4,
       "summary": "Deposit API built, 187 tests green; DI-1 (minor): JSON-number amounts over 1,000 characters are refused by Jackson's default limit, design says up to 8 KiB is always accepted",
       "brief": "work/FEAT-002-deposit/briefs/05-implementation-software-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T05:59:43.291Z",
+      "guard_blocks": 1,
+      "summary": "Deposit API built, 187 tests green; DI-1 accepted by the human, no open design issue",
+      "brief": "work/FEAT-002-deposit/briefs/06-implementation-software-engineer.md"
     }
   ],
   "gates": {
@@ -99,8 +108,15 @@
     },
     "G3": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-23T06:00:22.955Z",
+          "script": "g3-build.sh",
+          "exit": 0,
+          "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
+        }
+      ],
       "approval": null
     },
     "G4": {
@@ -152,7 +168,7 @@
       "at": "2026-12-23T05:54:41.535Z",
       "stage": "implementation",
       "reason": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)",
-      "human_decision": null
+      "human_decision": "DI-1: Accept it, continue (Recommended)"
     }
   ],
   "history": [
@@ -235,6 +251,30 @@
       "event": "escalated",
       "actor": "orchestrator",
       "detail": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)"
+    },
+    {
+      "at": "2026-12-23T05:59:15.332Z",
+      "from": "implementation",
+      "to": "implementation",
+      "event": "resumed",
+      "actor": "human",
+      "detail": "DI-1: Accept it, continue (Recommended)"
+    },
+    {
+      "at": "2026-12-23T05:59:43.292Z",
+      "from": "implementation",
+      "to": "g3",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "software-engineer"
+    },
+    {
+      "at": "2026-12-23T06:00:22.958Z",
+      "from": "g3",
+      "to": "acceptance",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G3 passed"
     }
   ]
 }

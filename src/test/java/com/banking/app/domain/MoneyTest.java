@@ -39,6 +39,13 @@ class MoneyTest {
   }
 
   @Test
+  void shouldReject_whenScaleIsNegative() {
+    for (String value : new String[] {"1E+3", "1E+999999999", "1E+2147483647"}) {
+      assertThatThrownBy(() -> Money.of(value)).isInstanceOf(InvalidAmountException.class);
+    }
+  }
+
+  @Test
   void shouldNotLeakInput_whenRejected() {
     assertThatThrownBy(() -> Money.of("secret-abc"))
         .hasMessage("Amount must be zero or positive with at most 2 decimal places.")
