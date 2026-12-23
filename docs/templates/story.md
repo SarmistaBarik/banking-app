@@ -1,7 +1,8 @@
 # FEAT-NNN: <feature name>
 
-- **Author:** Product Owner agent
+- **Author:** Business Analyst agent (product-owner)
 - **Status:** Draft | Awaiting approval (G1) | Approved | Changes requested
+- **Issue:** #n
 - **Date:** YYYY-MM-DD
 
 ## User story

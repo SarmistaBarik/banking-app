@@ -36,6 +36,7 @@ Gate scripts do **not** need Node.js, so they run in a plain Maven CI image.
 | H3 | `.claude/hooks/format-java.sh` | `PostToolUse` (`Write\|Edit\|MultiEdit`) | Spotless-format edited `.java` files | exit 2 = feedback to Claude |
 | H4 | `.claude/hooks/log-agent.sh` | `SubagentStop`, `Stop` | Log agent runs; enforce the return-block contract | sends agent back once |
 | H5 | `.claude/hooks/inject-state.sh` | `SessionStart` | Inject phase, git, work items, agent health | never blocks |
+| H6 | `.claude/hooks/guard-github.sh` | `PreToolUse` (GitHub MCP tools) | GitHub tools per role; no merging; this repository only | **deny** or **ask** |
 | G0 | `scripts/gates/lint-agents.sh` | gate / H5 | Agent-definition header validation | exit 1 |
 | G1 | `scripts/gates/g1-story.sh` | gate | Story ready for human approval | exit 1 |
 | G2 | `scripts/gates/g2-design.sh` | gate | Design ready for human approval (Phase 4) | exit 1 |
@@ -71,14 +72,14 @@ The ownership table in the script is the **single source of truth**:
 | Agent | May write |
 |---|---|
 | product-owner | `work/*/story.md`, `docs/requirements/**` |
-| principal-engineer | `work/*/design.md`, `docs/adr/**`, `docs/architecture/**`, `docs/conventions.md` |
+| principal-engineer | `work/*/design.md`, `work/*/review.md` (code review, ADR-0012), `docs/adr/**`, `docs/architecture/**`, `docs/conventions.md` |
 | software-engineer | `src/main/**`, `src/test/**` **except** `**/acceptance/**`, `pom.xml`, `work/*/implementation-notes.md` |
 | qa-engineer | `src/test/**/acceptance/**`, `work/*/qa-report.md` |
 | code-reviewer | `work/*/review.md` |
 | security-reviewer | `work/*/security.md` |
 
 Decision order for a role agent: payload valid → path resolvable (no `..`) → inside project →
-**protected?** (`CLAUDE.md`, `.claude/**`, `scripts/**`, `.gitignore`, `.gitattributes`, `.git/**`) → deny →
+**protected?** (`CLAUDE.md`, `.mcp.json`, `.claude/**`, `scripts/**`, `.gitignore`, `.gitattributes`, `.git/**`) → deny →
 in the ownership table? → allow, else **deny with the list of allowed paths** (so the agent learns its boundary).
 
 | Actor | Protected files | Everything else |
@@ -124,6 +125,24 @@ Paths are normalised (backslashes, case, `/d/…` ↔ `d:/…`, `./`, `//`) and 
    `cp`, `tee`, PowerShell `Set-Content`, …) → **ask**. Evaluated **per command segment**: the writer and the protected
    path must be in the same segment (tuned after false positives appeared in `logs/guard-decisions.jsonl`).
    This is a *best-effort heuristic*; H1 is the authoritative file guard.
+   `gh pr merge` and `gh api …/merge` are denied: merging is the human's approval (ADR-0012).
+
+## 4a. H6: GitHub guard (`guard-github.sh`)
+
+MCP tool calls don't pass H1 or H2, so without a guard an agent could merge a PR or write files straight to GitHub.
+
+| Actor | May use (besides reading issues and PRs) |
+|---|---|
+| product-owner (BA) | `issue_write`, PR comments |
+| principal-engineer | PR comments; reviews with event `COMMENT` only |
+| software-engineer | PR comments |
+| Main session | `issue_write`, comments, `create_pull_request` (`feature/FEAT-NNN-*` or `chore/*` into `master`), `update_pull_request` |
+| Everyone else | nothing |
+
+Denied for everyone: merging, writing files or branches through MCP, unknown tools, other repositories, changing a PR's
+base. Closing an issue or PR **asks**. The strongest limit is outside the hook: the token has no Contents: write, so
+GitHub itself refuses a merge ([orchestrator.md](orchestrator.md) §11). `lint-agents.sh` checks the same tool lists in the
+agent definitions.
 
 ## 5. H3: Java formatting (`format-java.sh`)
 
@@ -206,9 +225,9 @@ A probe call that the model itself declines is reported as **INCONCLUSIVE** (hoo
 
 | What | Command | Covers |
 |---|---|---|
-| All hooks (offline, ~2.5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 135 cases: allow/deny/ask for every role, protected files, main-session `state.json`/evidence deny and role-file ask, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library, missing Node.js), logging, contract retry, session injection (status, real loop cap, hidden done items) |
-| Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | 34 fixture pass/fail cases for G0, G1, G2, G3, G4, G5 |
-| Workflow state machine (offline) | `bash scripts/tests/test-workflow.sh` | 108 cases: every transition, guard and refusal, loop cap and grants, approval hashes and invalidation, ADR acceptance, dry-run, logs, Node-missing fail-closed; runs a copy of `scripts/workflow/` in a throwaway repo with fake gates |
+| All hooks (offline, 2.5 to 5 min on Windows) | `bash scripts/tests/test-hooks.sh` | 198 cases: GitHub tools per role, allow/deny/ask for every role, protected files, main-session `state.json`/evidence deny and role-file ask, git push variants, path normalisation, fail-closed (bad JSON, crash, missing library, missing Node.js), logging, contract retry, session injection (status, real loop cap, hidden done items) |
+| Gates + lint (offline) | `bash scripts/tests/test-gates.sh` | 44 fixture pass/fail cases for G0, G1, G2, G3, G4, G5 |
+| Workflow state machine (offline) | `bash scripts/tests/test-workflow.sh` | 169 cases: stage PRs and verified merges (against a local bare repository), every transition, guard and refusal, loop cap and grants, approval hashes and invalidation, ADR acceptance, dry-run, logs, Node-missing fail-closed; runs a copy of `scripts/workflow/` in a throwaway repo with fake gates |
 | Gates with real Maven | `RUN_MAVEN=1 bash scripts/tests/test-gates.sh` | Real JUnit 5 + JaCoCo + Spotless project: G3/G4 pass and fail, format-java formatting and syntax-error feedback |
 | Live, through Claude Code (uses API credits, about $0.30) | `bash scripts/tests/probe-hooks-live.sh` | 20 probe cases for all six roles + 4 production-path cases (delegation, orchestrator push and protected write) + integrity checks; runs in a disposable copy with **all git remotes removed** |
 

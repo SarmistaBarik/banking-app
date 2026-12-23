@@ -52,7 +52,7 @@ is_abs() { [[ $1 == [a-z]:/* || $1 == [a-z]: || $1 == /* ]]; }
 # Files only the human may change (agents: deny; main session: ask).
 is_protected() {
   case "$1" in
-    claude.md|.claude|.claude/*|scripts|scripts/*|.gitattributes|.gitignore|.git|.git/*) return 0 ;;
+    claude.md|.mcp.json|.claude|.claude/*|scripts|scripts/*|.gitattributes|.gitignore|.git|.git/*) return 0 ;;
   esac
   return 1
 }

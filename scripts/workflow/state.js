@@ -7,13 +7,15 @@
 //   - legal transitions only (table STAGES below); every state is schema-validated on read and write
 //   - gate results come from running the gate scripts HERE, never from the orchestrator's say-so
 //   - agent completions require the agent's output file to have been written during the stage
+//   - human approval = the human merged the stage's PR (ADR-0012): `merged` checks with git that the branch is in
+//     origin/<base>, so the next agent cannot start on anyone's say-so
 //   - human approvals (G1, G2) record a hash of the approved artifacts; a later change invalidates them
 //   - fix loops are capped at 3 per gate (G3/G4/G5); a 4th failure escalates to the human; a human grant adds 1–3
 //   - a gate that does not honour its contract (exit 0/1: crash, timeout, missing bash) escalates; no loop is used
 //   - one command at a time per feature (lock file), so concurrent calls cannot lose an update
 //   - every transition is appended to work/<F>/log.md and logs/execution-log.md
 // What it CANNOT know is whether a human really gave a decision: commands that record one (approve, reject,
-// resume, reopen, abandon, pr, merged, changes-requested) are put behind a permission prompt by hook H2
+// resume, reopen, abandon, merged, changes-requested) are put behind a permission prompt by hook H2
 // (guard-shell.sh), and shell writes to state.json and its evidence are blocked there too (ADR-0009 §8).
 // Invoked through scripts/workflow/state.sh. Exit: 0 applied, 1 refused, 2 usage error, 3 invalid state.
 // No dependencies beyond Node.js (a harness prerequisite, ADR-0008). Paths are derived from this file's
@@ -34,35 +36,42 @@ const LOCK_WAIT_MS = 15 * 1000;           // concurrent commands on one feature 
 // ---- Transition table ------------------------------------------------------------------------------
 const STAGES = {
   requirements:   { kind: 'agent', agents: ['product-owner'], next: 'g1_check' },
-  g1_check:       { kind: 'check', gate: 'G1', script: 'g1-story.sh', withDir: true, pass: 'g1_human', fail: 'requirements' },
-  g1_human:       { kind: 'human', gate: 'G1', approve: 'design', reject: 'requirements', doc: 'story.md' },
+  g1_check:       { kind: 'check', gate: 'G1', script: 'g1-story.sh', withDir: true, pass: 'g1_pr', fail: 'requirements' },
+  g1_pr:          { kind: 'pr', gate: 'G1', next: 'g1_human' },
+  g1_human:      { kind: 'human', gate: 'G1', approve: 'design', reject: 'requirements', doc: 'story.md' },
   design:         { kind: 'agent', agents: ['principal-engineer'], next: 'g2_check' },
-  g2_check:       { kind: 'check', gate: 'G2', script: 'g2-design.sh', withDir: true, pass: 'g2_human', fail: 'design' },
-  g2_human:       { kind: 'human', gate: 'G2', approve: 'implementation', reject: 'design', doc: 'design.md' },
+  g2_check:       { kind: 'check', gate: 'G2', script: 'g2-design.sh', withDir: true, pass: 'g2_pr', fail: 'design' },
+  g2_pr:          { kind: 'pr', gate: 'G2', next: 'g2_human' },
+  g2_human:      { kind: 'human', gate: 'G2', approve: 'implementation', reject: 'design', doc: 'design.md' },
   implementation: { kind: 'agent', agents: ['software-engineer'], next: 'g3' },
   g3:             { kind: 'check', gate: 'G3', script: 'g3-build.sh', withDir: false, capped: true, fixTo: ['implementation'] },
   acceptance:     { kind: 'agent', agents: ['qa-engineer'], next: 'g4' },
-  g4:             { kind: 'check', gate: 'G4', script: 'g4-tests.sh', withDir: true, pass: 'review', capped: true, fixTo: ['implementation', 'acceptance'] },
-  review:         { kind: 'agent', agents: ['code-reviewer', 'security-reviewer'], next: 'g5' },
-  g5:             { kind: 'check', gate: 'G5', script: 'g5-review.sh', withDir: true, capped: true, fixTo: ['implementation'] },
-  pr_open:        { kind: 'pr' },
+  g4:             { kind: 'check', gate: 'G4', script: 'g4-tests.sh', withDir: true, pass: 'pr_open', capped: true, fixTo: ['implementation', 'acceptance'] },
+  pr_open:        { kind: 'pr', gate: 'G6', next: 'review' },
+  review:         { kind: 'agent', agents: ['principal-engineer', 'security-reviewer'], next: 'g5' },
+  g5:             { kind: 'check', gate: 'G5', script: 'g5-review.sh', withDir: true, pass: 'g6_human', capped: true, fixTo: ['implementation'] },
   g6_human:       { kind: 'human', gate: 'G6' },
   done:           { kind: 'final' },
   abandoned:      { kind: 'final' },
 };
 const ORDER = Object.keys(STAGES);
-const OUTPUT_OF = {
-  'product-owner': 'story.md', 'principal-engineer': 'design.md', 'software-engineer': 'implementation-notes.md',
-  'qa-engineer': 'qa-report.md', 'code-reviewer': 'review.md', 'security-reviewer': 'security.md',
+const DRY_RUN_SKIPS = { g1_pr: 'g1_human', g2_pr: 'g2_human', pr_open: 'review', g6_human: 'done' };   // no PRs in a dry run
+const LABEL = {
+  'product-owner': 'Business Analyst', 'principal-engineer': 'Principal Engineer', 'software-engineer': 'Developer',
+  'qa-engineer': 'QA Engineer', 'security-reviewer': 'Security Reviewer',
 };
-const AGENT_STATUSES = {
-  'product-owner': ['DONE', 'PARTIAL', 'BLOCKED'], 'principal-engineer': ['DONE', 'PARTIAL', 'BLOCKED'],
-  'software-engineer': ['DONE', 'PARTIAL', 'BLOCKED'], 'qa-engineer': ['PASS', 'FAIL', 'BLOCKED'],
-  'code-reviewer': ['APPROVE', 'CHANGES REQUESTED'], 'security-reviewer': ['APPROVE', 'CHANGES REQUESTED'],
+const WORK = ['DONE', 'PARTIAL', 'BLOCKED'], VERDICT = ['APPROVE', 'CHANGES REQUESTED'];
+// What an agent must write, and may answer, per stage (the principal-engineer has two: design and code review).
+const DELIVERS = {
+  requirements:   { 'product-owner': ['story.md', WORK] },
+  design:         { 'principal-engineer': ['design.md', WORK] },
+  implementation: { 'software-engineer': ['implementation-notes.md', WORK] },
+  acceptance:     { 'qa-engineer': ['qa-report.md', ['PASS', 'FAIL', 'BLOCKED']] },
+  review:         { 'principal-engineer': ['review.md', VERDICT], 'security-reviewer': ['security.md', VERDICT] },
 };
 const COMPLETED = ['DONE', 'PASS', 'FAIL', 'APPROVE', 'CHANGES REQUESTED'];
 const COMMIT_ON = {
-  G1: ['docs', 'requirements (G1 approved)'], G2: ['docs', 'design (G2 approved)'],
+  G1: ['docs', 'requirements (G1 check passed)'], G2: ['docs', 'design (G2 check passed)'],
   G3: ['feat', 'implementation (G3 passed)'], G4: ['test', 'acceptance tests (G4 passed)'],
   G5: ['docs', 'reviews (G5 passed)'],
 };
@@ -114,7 +123,37 @@ function git(...args) {
   const r = spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
-const currentBranch = () => (git('symbolic-ref', '--short', '-q', 'HEAD') || '').trim();
+const isAncestor = (a, b) => git('merge-base', '--is-ancestor', a, b) !== null;
+function fetchBase(s) {
+  if (git('fetch', '--quiet', 'origin', `+refs/heads/${s.base}:refs/remotes/origin/${s.base}`) === null)
+    throw new Refused(`cannot fetch origin/${s.base}, so the PR status cannot be verified. Check the network and the remote, then retry`);
+  return `refs/remotes/origin/${s.base}`;
+}
+
+// The files a stage's PR asks the human to approve: they must be committed before the PR is recorded.
+function reviewedPaths(dir, gate) {
+  const d = rel(dir);
+  if (gate === 'G1') return [`${d}/story.md`, 'docs/requirements'];
+  if (gate === 'G2') return [`${d}/design.md`, 'docs/adr', 'docs/architecture', 'docs/conventions.md'];
+  return ['.', ':(exclude)logs', `:(exclude)${d}/state.json`, `:(exclude)${d}/log.md`, `:(exclude)${d}/.state.lock`];
+}
+
+// Proof that the human merged the PR: the pushed branch is contained in origin/<base>. Nobody else can put it there
+// (H2 denies pushes to master, the GitHub token cannot merge, master is protected). Returns the merge commit.
+function verifyMerged(s) {
+  if (s.pr.state !== 'open' || !s.pr.head) throw new Refused('no open PR is recorded for this stage');
+  const base = fetchBase(s);
+  if (!isAncestor(s.pr.head, base))
+    throw new Refused(`${s.pr.url} is not merged into ${s.base} yet. Wait for the human. (If GitHub shows it as merged, it was squashed or ` +
+      `rebased: this workflow needs "Create a merge commit" - ask the human)`);
+  if (!isAncestor('HEAD', base))
+    throw new Refused(`${s.pr.url} was merged without the latest local commits of ${s.branch}. Ask the human; see recovery.md (PR merged early)`);
+  const r = spawnSync('git', ['-C', ROOT, 'merge', '--ff-only', '--quiet', base], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Refused(`the PR is merged, but ${s.branch} cannot fast-forward to origin/${s.base}: ${(r.stderr || '').trim().split('\n')[0]}`);
+  const merges = (git('rev-list', '--merges', '--ancestry-path', '--reverse', `${s.pr.head}..${base}`) || '').trim().split('\n');
+  return merges[0] || git('rev-parse', base).trim();
+}
+const currentBranch = () =>(git('symbolic-ref', '--short', '-q', 'HEAD') || '').trim();
 
 function resolveDir(arg) {
   if (!arg) throw new Usage('feature directory or ID required');
@@ -215,7 +254,7 @@ function setStatusLine(file, text) {
 // ---- State helpers ----------------------------------------------------------------------------------
 function statusFor(stage) {
   const k = STAGES[stage].kind;
-  if (k === 'human' || k === 'pr') return 'waiting_human';
+  if (k === 'human') return 'waiting_human';
   if (stage === 'done') return 'done';
   if (stage === 'abandoned') return 'abandoned';
   return 'active';
@@ -253,7 +292,9 @@ function escalate(dir, s, reason, actor = 'orchestrator') {
 function writeReviewDiff(dir, s) {
   const excl = [`:(exclude)${rel(dir)}`, ':(exclude)logs'];
   const head = (git('rev-parse', 'HEAD') || 'unknown').trim();
-  const mb = (git('merge-base', s.base, 'HEAD') || '').trim();
+  // origin/<base> already holds this feature's merged requirements and design PRs; the local base branch may lag behind.
+  const remoteBase = `refs/remotes/origin/${s.base}`;
+  const mb = (git('merge-base', git('rev-parse', '--verify', '--quiet', remoteBase) ? remoteBase : s.base, 'HEAD') || '').trim();
   let diff = mb ? git('diff', mb, '--', '.', ...excl) : null;
   if (diff !== null) {
     const untracked = (git('ls-files', '--others', '--exclude-standard', '--', '.', ...excl) || '').split('\n').filter(Boolean);
@@ -349,6 +390,33 @@ function adrFiles(dir) {
   }).filter(x => /^- \*\*Status:\*\*\s*Proposed/m.test(fs.readFileSync(x.file, 'utf8')));
 }
 
+// What an approval of G1/G2 writes. Deliberately not a command: it is reached only through `merged` (after the merge
+// was verified) or a dry run's `approve`.
+function recordApproval(dir, s, evidence) {
+  const st = STAGES[s.stage];
+  const g = st.gate, date = now().slice(0, 10);
+  const docFile = path.join(dir, st.doc);
+  if (!fs.existsSync(docFile)) throw new Refused(`${rel(docFile)} missing`);
+  const adrs = g === 'G2' ? adrFiles(dir) : [];
+  if (!setStatusLine(docFile, `Approved (${g}, ${date}, by the human)`)) say('WARNING', `${rel(docFile)} has no '- **Status:**' line to update`);
+  const index = path.join(ROOT, 'docs', 'adr', 'README.md');
+  for (const x of adrs) {
+    if (s.mode === 'dry-run') { say('ADR', `ADR-${x.id} stays Proposed (dry run: tracked files are never changed)`); continue; }
+    setStatusLine(x.file, `Accepted (${date}, approved by the human at G2 of ${s.feature})`);
+    if (fs.existsSync(index)) {
+      const re = new RegExp(`^(\\| \\[${x.id}\\][^\\n]*\\|)\\s*Proposed[^|\\n]*\\|\\s*$`, 'm');
+      fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(re, '$1 Accepted |'));
+    }
+    say('ADR', `ADR-${x.id} → Accepted`);
+  }
+  const artifacts = { [rel(docFile)]: sha(docFile) };
+  for (const x of adrs) artifacts[rel(x.file)] = sha(x.file);
+  s.gates[g].approval = { decision: 'approved', at: now(), by: 'human', evidence, artifacts };
+  s.gates[g].result = 'pass';
+  s.feedback = null;
+  enter(dir, s, st.approve, 'approved', 'human', `${g}: ${evidence}`);
+}
+
 // ---- Commands ---------------------------------------------------------------------------------------
 function nextHint(s, dir) {
   const d = rel(dir);
@@ -360,13 +428,30 @@ function nextHint(s, dir) {
       const todo = st.agents.filter(a => !completedSince(s, a));
       return `delegate to ${todo.join(' + ')} (handoff brief), then per agent: state.sh agent-result ${d} --agent <name> --status <STATUS from its return block>`;
     }
+    case 'pr': return `${s.pr.state === 'open' ? `commit, push ${s.branch} (this updates the same PR), then: state.sh pr ${d} --url ${s.pr.url}`
+      : `commit, push ${s.branch}, open a PR into ${s.base} with GitHub MCP, then: state.sh pr ${d} --url <PR url>`}` +
+      (st.gate === 'G1' && !(s.issues || []).length ? ` (first record the GitHub Issues: state.sh issue ${d} --number <n>)` : '');
     case 'check': return `run the gate: state.sh gate ${d}`;
-    case 'human': return st.gate === 'G6'
-      ? `wait for the human to review and merge the PR; verify, then: state.sh merged ${d} --evidence "..." | changes-requested ${d} --evidence "..."`
+    case 'human': return s.mode === 'normal'
+      ? `wait for the human to review and merge ${s.pr.url}; no other agent may start before that. Merged: state.sh merged ${d} --evidence "<human's words>" ` +
+        `| feedback on the PR: state.sh changes-requested ${d} --evidence "<feedback>"`
       : `present a short summary + paths to the human and ask explicitly; then: state.sh approve|reject ${d} --evidence "<verbatim answer>"`;
-    case 'pr': return `ask the human to approve pushing ${s.branch} and opening the PR; then: state.sh pr ${d} --url <PR url> --evidence "<verbatim approval>"`;
     default: return 'nothing to do';
   }
+}
+
+function ownerOf(s) {
+  const st = STAGES[s.stage];
+  if (st.kind === 'final') return 'nobody';
+  if (st.kind === 'human' || s.status === 'escalated') return 'the human';
+  if (st.kind !== 'agent') return 'orchestrator';
+  return st.agents.filter(a => !completedSince(s, a)).map(a => `${LABEL[a]} (${a})`).join(' + ');
+}
+
+function blockedBy(s) {
+  if (s.status === 'escalated') return `escalated: ${s.escalations.at(-1).reason}`;
+  if (s.status === 'waiting_human') return s.mode === 'normal' ? `waiting for the human to merge ${s.pr.url} or give feedback` : 'waiting for the human decision';
+  return 'no';
 }
 
 function completedSince(s, agent) {
@@ -399,7 +484,7 @@ const commands = {
       loops: { G3: 0, G4: 0, G5: 0 }, loop_grants: { G3: 0, G4: 0, G5: 0 }, branch, base: a.base || 'master',
       request, created: t, updated: t, stage_entered: t, runs: [],
       gates: { G1: gate('human'), G2: gate('human'), G3: gate('auto'), G4: gate('auto'), G5: gate('auto'), G6: gate('human') },
-      pr: { url: null, number: null, state: null }, escalations: [], history: [],
+      pr: { url: null, number: null, state: null }, prs: [], issues: [], feedback: null, escalations: [], history: [],
     };
     const dir = path.join(work, `${id}-${slug}`);
     fs.mkdirSync(dir, { recursive: true });
@@ -414,6 +499,11 @@ const commands = {
     if (a.json) { out.push(JSON.stringify(s, null, 2)); return; }
     say('FEATURE', `${s.feature} ${s.title} (${s.mode}${s.branch ? ', ' + s.branch : ''})`);
     say('STAGE', `${s.stage} [${s.status}]`);
+    say('OWNER', ownerOf(s));
+    say('ISSUES', (s.issues || []).map(n => `#${n}`).join(' ') || 'none');
+    say('PRS', [...(s.prs || []).map(p => `${p.gate} ${p.url} (merged)`), ...(s.pr.url && !(s.prs || []).some(p => p.url === s.pr.url) ? [`${s.pr.url} (${s.pr.state})`] : [])].join(' · ') || 'none');
+    if (s.feedback) say('FEEDBACK', `to address: ${oneLine(s.feedback)}`);
+    say('BLOCKED', blockedBy(s));
     say('LOOPS', `G3 ${s.loops.G3}/${MAX_LOOPS + s.loop_grants.G3} · G4 ${s.loops.G4}/${MAX_LOOPS + s.loop_grants.G4} · G5 ${s.loops.G5}/${MAX_LOOPS + s.loop_grants.G5}${s.active_loop ? ' · active ' + s.active_loop : ''}`);
     say('GATES', Object.entries(s.gates).map(([g, x]) => `${g}=${x.result}${x.approval ? '(approved)' : ''}`).join(' '));
     try { checkApprovals(dir, s); } catch (e) { say('WARNING', e.message); }
@@ -438,11 +528,12 @@ const commands = {
     if (st.kind !== 'agent') throw new Refused(`stage ${s.stage} is not an agent stage`);
     const agent = a.agent, status = (a.status || '').toUpperCase();
     if (!st.agents.includes(agent)) throw new Refused(`stage ${s.stage} is owned by ${st.agents.join(' + ')}, not '${agent}'. Never substitute agents.`);
-    if (![...AGENT_STATUSES[agent], 'MISSING_RETURN_BLOCK'].includes(status))
-      throw new Usage(`--status for ${agent} must be one of ${AGENT_STATUSES[agent].join(', ')}, MISSING_RETURN_BLOCK`);
-    if (a['story-issue'] && agent !== 'principal-engineer') throw new Usage('--story-issue is only for the principal-engineer');
+    const [outputName, vocabulary] = DELIVERS[s.stage][agent];
+    if (![...vocabulary, 'MISSING_RETURN_BLOCK'].includes(status))
+      throw new Usage(`--status for ${agent} at ${s.stage} must be one of ${vocabulary.join(', ')}, MISSING_RETURN_BLOCK`);
+    if (a['story-issue'] && s.stage !== 'design') throw new Usage('--story-issue is only for the principal-engineer at the design stage');
     if (a['design-issue'] && agent !== 'software-engineer') throw new Usage('--design-issue is only for the software-engineer');
-    const output = path.join(dir, OUTPUT_OF[agent]);
+    const output = path.join(dir, outputName);
     if (COMPLETED.includes(status) && !a['story-issue']) {
       if (!fs.existsSync(output) || fs.statSync(output).mtimeMs < Date.parse(s.stage_entered))
         throw new Refused(`${agent} reported ${status}, but ${rel(output)} was not written during this stage. Re-brief the agent or escalate.`);
@@ -509,10 +600,10 @@ const commands = {
       if (st.capped) { gs.result = 'pass'; recomputeActiveLoop(s); }
       let to = st.pass;
       if (g === 'G3') to = s.runs.some(x => x.agent === 'qa-engineer') ? 'g4' : 'acceptance';
-      if (g === 'G5') to = s.mode === 'dry-run' ? 'done' : 'pr_open';
+      if (s.mode === 'dry-run') to = DRY_RUN_SKIPS[to] || to;
       enter(dir, s, to, 'gate_pass', 'gate', `${g} passed`);
       const subject = wasLoop ? COMMIT_ON[g][1].replace(/\)$/, `, ${wasLoop} fix loop ${s.loops[wasLoop]})`) : COMMIT_ON[g][1];
-      if (COMMIT_ON[g] && st.capped) say('COMMIT', s.mode === 'dry-run' ? 'none (dry-run)' : `${COMMIT_ON[g][0]}(${s.feature}): ${subject}`);
+      say('COMMIT', s.mode === 'dry-run' ? 'none (dry-run)' : `${COMMIT_ON[g][0]}(${s.feature}): ${subject}`);
       return;
     }
     gs.result = 'fail';
@@ -530,35 +621,15 @@ const commands = {
     sendBack(dir, s, st.gate, a.to, a.reason || 'routed by orchestrator');
   },
 
+  // Dry runs only. In normal mode the human approves by merging the stage's PR (`merged`), never by a chat answer.
   approve(a, dir, s) {
     requireStatus(s, 'waiting_human');
     const st = STAGES[s.stage];
+    if (s.mode === 'normal') throw new Refused(`approval is the human's merge of ${s.pr.url}, not a chat answer (ADR-0012). After the merge: state.sh merged ${rel(dir)} --evidence "..."`);
     if (st.kind !== 'human' || st.gate === 'G6') throw new Refused(`approve applies to G1/G2 only (stage ${s.stage})`);
     if (!a.evidence || !a.evidence.trim()) throw new Usage('--evidence "<the human\'s verbatim answer>" is required');
-    const g = st.gate, date = now().slice(0, 10);
-    const docFile = path.join(dir, st.doc);
-    if (!fs.existsSync(docFile)) throw new Refused(`${rel(docFile)} missing`);
-    const adrs = g === 'G2' ? adrFiles(dir) : [];
-    if (!setStatusLine(docFile, `Approved (${g}, ${date}, by the human)`)) say('WARNING', `${rel(docFile)} has no '- **Status:**' line to update`);
-    const index = path.join(ROOT, 'docs', 'adr', 'README.md');
-    for (const x of adrs) {
-      const c = fs.readFileSync(x.file, 'utf8');
-      if (s.mode === 'dry-run') { say('ADR', `ADR-${x.id} stays Proposed (dry run: tracked files are never changed)`); continue; }
-      if (/^- \*\*Status:\*\*\s*Proposed/m.test(c)) {
-        setStatusLine(x.file, `Accepted (${date}, approved by the human at G2 of ${s.feature})`);
-        if (fs.existsSync(index)) {
-          const re = new RegExp(`^(\\| \\[${x.id}\\][^\\n]*\\|)\\s*Proposed[^|\\n]*\\|\\s*$`, 'm');
-          fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(re, '$1 Accepted |'));
-        }
-        say('ADR', `ADR-${x.id} → Accepted`);
-      }
-    }
-    const artifacts = { [rel(docFile)]: sha(docFile) };
-    for (const x of adrs) artifacts[rel(x.file)] = sha(x.file);
-    s.gates[g].approval = { decision: 'approved', at: now(), by: 'human', evidence: a.evidence, artifacts };
-    s.gates[g].result = 'pass';
-    enter(dir, s, st.approve, 'approved', 'human', `${g}: ${a.evidence}`);
-    say('COMMIT', s.mode === 'dry-run' ? 'none (dry-run)' : `${COMMIT_ON[g][0]}(${s.feature}): ${COMMIT_ON[g][1]}`);
+    recordApproval(dir, s, a.evidence);
+    say('COMMIT', 'none (dry-run)');
   },
 
   reject(a, dir, s) {
@@ -567,6 +638,7 @@ const commands = {
     if (st.kind !== 'human' || st.gate === 'G6') throw new Refused(`reject applies to G1/G2 only (stage ${s.stage}); for the PR use changes-requested`);
     if (!a.evidence || !a.evidence.trim()) throw new Usage('--evidence "<the human\'s feedback, verbatim>" is required');
     s.gates[st.gate].result = 'fail';
+    s.feedback = a.evidence;
     setStatusLine(path.join(dir, st.doc), `Changes requested (${st.gate}, ${now().slice(0, 10)})`);
     enter(dir, s, st.reject, 'rejected', 'human', `${st.gate}: ${a.evidence}`);
   },
@@ -613,28 +685,74 @@ const commands = {
   },
 
   pr(a, dir, s) {
-    requireStatus(s, 'waiting_human');
-    if (s.stage !== 'pr_open') throw new Refused(`no PR expected at stage ${s.stage}`);
-    if (!a.evidence) throw new Usage('--evidence "<human approval to push and open the PR>" is required');
-    if (!/^https:\/\/\S+$/.test(a.url || '')) throw new Usage('--url https://... is required');
-    s.pr = { url: a.url, number: a.number ? parseInt(a.number, 10) : null, state: 'open' };
-    enter(dir, s, 'g6_human', 'pr_opened', 'human', `${a.url} · ${a.evidence}`);
+    requireStatus(s, 'active');
+    const st = STAGES[s.stage];
+    if (st.kind !== 'pr') throw new Refused(`no PR expected at stage ${s.stage}`);
+    const m = /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)$/.exec(a.url || '');
+    if (!m) throw new Usage('--url https://github.com/<owner>/<repo>/pull/<n> is required');
+    const origin = /github\.com[/:](.+?)(\.git)?$/.exec((git('remote', 'get-url', 'origin') || '').trim());
+    if (origin && origin[1].toLowerCase() !== m[1].toLowerCase()) throw new Refused(`${a.url} is not a PR of this repository (${origin[1]})`);
+    if ((s.prs || []).some(p => p.url === a.url)) throw new Refused(`${a.url} is already merged; this stage needs its own PR`);
+    if (st.gate === 'G1' && !(s.issues || []).length) throw new Refused(`no GitHub Issue is recorded for ${s.feature} (traceability). Record it: state.sh issue ${rel(dir)} --number <n>`);
+    if (st.gate === 'G2') adrFiles(dir);   // a missing ADR file must surface before the human reviews, not after the merge
+    const dirty = git('status', '--porcelain', '--', ...reviewedPaths(dir, st.gate));
+    if (dirty === null || dirty.trim()) throw new Refused(`uncommitted changes the PR would not show:\n${dirty || '(git status failed)'}Commit and push them first`);
+    const head = git('rev-parse', 'HEAD').trim();
+    const remote = git('ls-remote', 'origin', `refs/heads/${s.branch}`);
+    if (remote === null) throw new Refused('cannot reach origin to check the pushed branch. Check the network, then retry');
+    if (remote.split(/\s/)[0] !== head) throw new Refused(`origin/${s.branch} is not at the local HEAD (${head.slice(0, 7)}). Push the branch first`);
+    const base = fetchBase(s);
+    if (isAncestor(head, base)) throw new Refused(`${s.branch} has nothing that is not already in ${s.base}; there is nothing to review`);
+    const update = s.pr.state === 'open';
+    if (update && s.pr.url !== a.url) {
+      // One PR per stage: feedback goes into the same PR. Only a PR that was merged early may be followed by a new one.
+      if (!isAncestor(s.pr.head, base)) throw new Refused(`${s.pr.url} is still open for this stage. Update that PR instead of opening another one`);
+      s.prs = [...(s.prs || []), { gate: st.gate, url: s.pr.url, number: s.pr.number, head: s.pr.head, merge_commit: null }];
+    }
+    if (st.gate !== 'G6' && (git('diff', '--name-only', base, 'HEAD', '--', 'src', 'pom.xml') || '').trim())
+      say('WARNING', `this ${st.gate} PR also contains code changes under src/ or pom.xml; tell the human`);
+    s.pr = { url: a.url, number: parseInt(m[2], 10), state: 'open', head };
+    s.feedback = null;
+    enter(dir, s, st.next, update ? 'pr_updated' : 'pr_opened', 'orchestrator', `${a.url} at ${head.slice(0, 7)}`);
   },
 
+  issue(a, dir, s) {
+    if (!/^[1-9]\d*$/.test(a.number || '')) throw new Usage('--number <GitHub Issue number> is required');
+    const n = parseInt(a.number, 10);
+    s.issues = [...new Set([...(s.issues || []), n])];
+    appendFeatureLog(dir, s, `GitHub Issue #${n} linked`);
+    say('ISSUES', s.issues.map(x => `#${x}`).join(' '));
+  },
+
+  // The human merged the stage's PR. This is the only way past G1, G2 and G6 in normal mode.
   merged(a, dir, s) {
     requireStatus(s, 'waiting_human');
-    if (s.stage !== 'g6_human') throw new Refused(`not at G6 (stage ${s.stage})`);
-    if (!a.evidence) throw new Usage('--evidence "<how the merge was verified>" is required');
-    s.pr.state = 'merged';
-    s.gates.G6.result = 'pass';
-    s.gates.G6.approval = { decision: 'approved', at: now(), by: 'human', evidence: a.evidence, artifacts: {} };
-    enter(dir, s, 'done', 'merged', 'human', a.evidence);
+    const st = STAGES[s.stage];
+    if (s.mode !== 'normal') throw new Refused('a dry run has no PRs; use approve');
+    if (st.kind !== 'human') throw new Refused(`stage ${s.stage} is not waiting for a merge`);
+    if (!a.evidence || !a.evidence.trim()) throw new Usage('--evidence "<the human\'s words>" is required');
+    const commit = verifyMerged(s);
+    const g = st.gate, pr = s.pr, evidence = `PR ${pr.url} merged as ${commit.slice(0, 7)} (verified in origin/${s.base}) · ${a.evidence}`;
+    say('MERGED', `${pr.url} as ${commit.slice(0, 7)}, verified in origin/${s.base}`);
+    s.prs = [...(s.prs || []), { gate: g, url: pr.url, number: pr.number, head: pr.head, merge_commit: commit }];
+    if (g === 'G6') {
+      s.pr = { ...pr, state: 'merged' };
+      s.gates.G6.result = 'pass';
+      s.gates.G6.approval = { decision: 'approved', at: now(), by: 'human', evidence, artifacts: {} };
+      enter(dir, s, 'done', 'merged', 'human', evidence);
+    } else {
+      s.pr = { url: null, number: null, state: null };
+      recordApproval(dir, s, evidence);
+    }
+    say('COMMIT', `docs(${s.feature}): record ${g} approval (PR ${pr.number} merged)`);
   },
 
   'changes-requested'(a, dir, s) {
     requireStatus(s, 'waiting_human');
-    if (s.stage !== 'g6_human') throw new Refused(`not at G6 (stage ${s.stage})`);
-    if (!a.evidence) throw new Usage('--evidence "<the PR feedback>" is required');
+    if (STAGES[s.stage].kind !== 'human') throw new Refused(`stage ${s.stage} is not waiting for the human's review`);
+    if (!a.evidence || !a.evidence.trim()) throw new Usage('--evidence "<the PR feedback>" is required');
+    if (s.stage !== 'g6_human') return commands.reject(a, dir, s);
+    s.feedback = a.evidence;
     for (const g of ['G3', 'G4', 'G5']) s.gates[g].result = 'pending';
     enter(dir, s, 'implementation', 'pr_changes_requested', 'human', a.evidence);
   },

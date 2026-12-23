@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Code Reviewer for the Banking Service Kata. Use at the Review stage (in parallel with security-reviewer) to review a feature's changes for correctness, design/ADR conformance, test quality and conventions. Read-only: writes nothing except its own review report.
+description: Independent Code Reviewer for the Banking Service Kata. NOT part of the /feature workflow since ADR-0012 (the principal-engineer reviews there); use only when the human asks for an extra review of a feature's changes for correctness, design/ADR conformance, test quality and conventions. Read-only: writes nothing except its own review report.
 tools: Read, Grep, Glob, Write
 model: opus
 ---

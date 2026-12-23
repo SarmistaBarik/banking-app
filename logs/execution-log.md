@@ -82,3 +82,5 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | FEAT-001 | Gate | gate_pass: g4 → review | G4 passed |
 | 2026-12-21 | FEAT-001 | Agent | agents_done: review → g5 | code-reviewer + security-reviewer |
 | 2026-12-21 | FEAT-001 | Gate | gate_pass: g5 → pr_open | G5 passed |
+| 2026-12-23 | FEAT-001 | **Human** | pr_opened: pr_open → g6_human | https://github.com/SarmistaBarik/banking-app/pull/6 · PR #6 was opened by the human on GitHub; recording it approved by the human on 2026-12-23: 'Approve all' |
+| 2026-12-23 | FEAT-001 | **Human** | merged: g6_human → done | GitHub API: PR #6 merged_at 2026-12-21T13:45:26Z; merge commit a4bd9ee in origin/master. Recording it approved by the human on 2026-12-23: 'Approve all' |
