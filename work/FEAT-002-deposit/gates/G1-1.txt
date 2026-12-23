@@ -1,0 +1,9 @@
+$ bash scripts/gates/g1-story.sh work/FEAT-002-deposit
+G1 story pre-check (work/FEAT-002-deposit/story.md)
+  [PASS] 34 acceptance criteria
+  [PASS] 17 business rules
+  [PASS] no template placeholders left
+  [PASS] no unanswered open questions
+GATE G1: PASS
+
+exit 0
