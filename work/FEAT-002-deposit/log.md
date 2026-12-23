@@ -14,3 +14,5 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T05:28:08.927Z · g2_check → g2_pr · gate_pass (gate) · G2 passed
 - 2026-12-23T05:28:35.284Z · g2_pr → g2_human · pr_opened (orchestrator) · https://github.com/SarmistaBarik/banking-app/pull/10 at 3fef456
 - 2026-12-23T05:32:46.069Z · g2_human → implementation · approved (human) · G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged
+- 2026-12-23T05:54:41.535Z · implementation: software-engineer returned DONE · 4 guard block(s) · Deposit API built, 187 tests green; DI-1 (minor): JSON-number amounts over 1,000 characters are refused by Jackson's default limit, design says up to 8 KiB is always accepted
+- 2026-12-23T05:54:41.536Z · implementation → implementation · escalated (orchestrator) · software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)

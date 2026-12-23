@@ -5,7 +5,7 @@
   "title": "Deposit",
   "mode": "normal",
   "stage": "implementation",
-  "status": "active",
+  "status": "escalated",
   "loop": 0,
   "active_loop": null,
   "loops": {
@@ -22,7 +22,7 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:32:46.070Z",
+  "updated": "2026-12-23T05:54:41.537Z",
   "stage_entered": "2026-12-23T05:32:46.068Z",
   "runs": [
     {
@@ -42,6 +42,15 @@
       "guard_blocks": 0,
       "summary": "POST /accounts/{id}/deposits with Idempotency-Key header; ADR-0013 Proposed; no new deps; 3 notes for the human at G2",
       "brief": "work/FEAT-002-deposit/briefs/04-design-principal-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T05:54:41.535Z",
+      "guard_blocks": 4,
+      "summary": "Deposit API built, 187 tests green; DI-1 (minor): JSON-number amounts over 1,000 characters are refused by Jackson's default limit, design says up to 8 KiB is always accepted",
+      "brief": "work/FEAT-002-deposit/briefs/05-implementation-software-engineer.md"
     }
   ],
   "gates": {
@@ -138,7 +147,14 @@
     8
   ],
   "feedback": null,
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-12-23T05:54:41.535Z",
+      "stage": "implementation",
+      "reason": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)",
+      "human_decision": null
+    }
+  ],
   "history": [
     {
       "at": "2026-12-23T04:53:48.027Z",
@@ -211,6 +227,14 @@
       "event": "approved",
       "actor": "human",
       "detail": "G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged"
+    },
+    {
+      "at": "2026-12-23T05:54:41.535Z",
+      "from": "implementation",
+      "to": "implementation",
+      "event": "escalated",
+      "actor": "orchestrator",
+      "detail": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)"
     }
   ]
 }
