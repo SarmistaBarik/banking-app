@@ -1,0 +1,13 @@
+$ bash scripts/gates/g2-design.sh work/FEAT-002-deposit
+G2 design pre-check (work/FEAT-002-deposit/design.md)
+  [PASS] all required sections present
+  [PASS] every required section has content
+  [PASS] no template placeholders left
+  [PASS] no TBD/TODO markers
+  [PASS] 9 task(s) in the breakdown
+  [PASS] new dependencies stated
+  [PASS] new ADRs stated
+  [PASS] design names this feature's story (FEAT-002-deposit)
+GATE G2: PASS
+
+exit 0
