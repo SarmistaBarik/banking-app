@@ -4,7 +4,7 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "acceptance",
+  "stage": "pr_open",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T06:00:22.960Z",
-  "stage_entered": "2026-12-23T06:00:22.958Z",
+  "updated": "2026-12-23T06:09:55.801Z",
+  "stage_entered": "2026-12-23T06:09:55.799Z",
   "runs": [
     {
       "stage": "requirements",
@@ -60,6 +60,15 @@
       "guard_blocks": 1,
       "summary": "Deposit API built, 187 tests green; DI-1 accepted by the human, no open design issue",
       "brief": "work/FEAT-002-deposit/briefs/06-implementation-software-engineer.md"
+    },
+    {
+      "stage": "acceptance",
+      "agent": "qa-engineer",
+      "status": "PASS",
+      "at": "2026-12-23T06:08:54.488Z",
+      "guard_blocks": 1,
+      "summary": "34/34 ACs pass, 307 tests, line 98.9%; observation: trailing content after the JSON body is accepted (not decided by story/design); probe file ProbeTempTest.java deleted by the orchestrator at QA's request",
+      "brief": "work/FEAT-002-deposit/briefs/07-acceptance-qa-engineer.md"
     }
   ],
   "gates": {
@@ -121,8 +130,15 @@
     },
     "G4": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-23T06:09:55.797Z",
+          "script": "g4-tests.sh",
+          "exit": 0,
+          "output": "G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 307 test case(s) executed\n  [PASS] 161 acceptance test case(s) executed\n  [PASS] line coverage 98.9% >= 80%\n  [PASS] all 34 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
+        }
+      ],
       "approval": null
     },
     "G5": {
@@ -275,6 +291,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-23T06:08:54.488Z",
+      "from": "acceptance",
+      "to": "g4",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "qa-engineer"
+    },
+    {
+      "at": "2026-12-23T06:09:55.799Z",
+      "from": "g4",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G4 passed"
     }
   ]
 }

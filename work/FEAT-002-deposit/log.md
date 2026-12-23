@@ -20,3 +20,6 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T05:59:43.291Z · implementation: software-engineer returned DONE · 1 guard block(s) · Deposit API built, 187 tests green; DI-1 accepted by the human, no open design issue
 - 2026-12-23T05:59:43.292Z · implementation → g3 · agents_done (agent) · software-engineer
 - 2026-12-23T06:00:22.958Z · g3 → acceptance · gate_pass (gate) · G3 passed
+- 2026-12-23T06:08:54.488Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · 34/34 ACs pass, 307 tests, line 98.9%; observation: trailing content after the JSON body is accepted (not decided by story/design); probe file ProbeTempTest.java deleted by the orchestrator at QA's request
+- 2026-12-23T06:08:54.489Z · acceptance → g4 · agents_done (agent) · qa-engineer
+- 2026-12-23T06:09:55.800Z · g4 → pr_open · gate_pass (gate) · G4 passed
