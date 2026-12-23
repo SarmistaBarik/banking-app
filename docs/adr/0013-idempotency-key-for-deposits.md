@@ -1,6 +1,6 @@
 # ADR-0013: Idempotency-Key header and once-only recording of deposits
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-23, approved by the human at G2 of FEAT-002)
 - **Date:** 2026-12-23
 - **Deciders:** Human (project owner), drafted by the Principal Engineer agent (FEAT-002 design)
 

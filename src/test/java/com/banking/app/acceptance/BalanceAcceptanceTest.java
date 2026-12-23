@@ -260,8 +260,12 @@ class BalanceAcceptanceTest {
   @Test
   @DisplayName("FEAT-001 AC-7: edge - balance of an empty-looking sub-path is not a balance")
   void ac7_edge_noIdentifier() throws Exception {
-    MvcResult result = mvc.perform(get("/accounts//balance")).andReturn();
-    assertThat(result.getResponse().getStatus()).isIn(400, 404);
+    // Observed: the double slash is collapsed, so this looks up an account called "balance".
+    MvcResult result =
+        mvc.perform(get("/accounts//balance"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.detail").value(NOT_FOUND))
+            .andReturn();
     assertThat(result.getResponse().getContentAsString()).doesNotContain("amount");
   }
 }

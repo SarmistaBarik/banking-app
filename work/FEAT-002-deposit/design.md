@@ -1,7 +1,7 @@
 # FEAT-002 Design: Deposit
 
 - **Author:** Principal Engineer agent
-- **Status:** Awaiting approval (G2)
+- **Status:** Approved (G2, 2026-12-23, by the human)
 - **Implements:** `work/FEAT-002-deposit/story.md` (approved 2026-12-23)
 - **Constrained by:** ADR-0005 (in-memory, atomic update), ADR-0011 (Money, string amounts), ADR-0013 (Idempotency-Key, **Proposed** with this design)
 - **Builds on:** `work/FEAT-001-balance/design.md` (approved). Sections marked "As FEAT-001 §n" are unchanged.

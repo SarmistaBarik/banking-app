@@ -4,14 +4,14 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "g2_pr",
-  "status": "active",
+  "stage": "g6_human",
+  "status": "waiting_human",
   "loop": 0,
   "active_loop": null,
   "loops": {
     "G3": 0,
     "G4": 0,
-    "G5": 0
+    "G5": 1
   },
   "loop_grants": {
     "G3": 0,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:28:08.928Z",
-  "stage_entered": "2026-12-23T05:28:08.926Z",
+  "updated": "2026-12-23T06:21:59.272Z",
+  "stage_entered": "2026-12-23T06:21:59.270Z",
   "runs": [
     {
       "stage": "requirements",
@@ -42,6 +42,78 @@
       "guard_blocks": 0,
       "summary": "POST /accounts/{id}/deposits with Idempotency-Key header; ADR-0013 Proposed; no new deps; 3 notes for the human at G2",
       "brief": "work/FEAT-002-deposit/briefs/04-design-principal-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T05:54:41.535Z",
+      "guard_blocks": 4,
+      "summary": "Deposit API built, 187 tests green; DI-1 (minor): JSON-number amounts over 1,000 characters are refused by Jackson's default limit, design says up to 8 KiB is always accepted",
+      "brief": "work/FEAT-002-deposit/briefs/05-implementation-software-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T05:59:43.291Z",
+      "guard_blocks": 1,
+      "summary": "Deposit API built, 187 tests green; DI-1 accepted by the human, no open design issue",
+      "brief": "work/FEAT-002-deposit/briefs/06-implementation-software-engineer.md"
+    },
+    {
+      "stage": "acceptance",
+      "agent": "qa-engineer",
+      "status": "PASS",
+      "at": "2026-12-23T06:08:54.488Z",
+      "guard_blocks": 1,
+      "summary": "34/34 ACs pass, 307 tests, line 98.9%; observation: trailing content after the JSON body is accepted (not decided by story/design); probe file ProbeTempTest.java deleted by the orchestrator at QA's request",
+      "brief": "work/FEAT-002-deposit/briefs/07-acceptance-qa-engineer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "security-reviewer",
+      "status": "CHANGES REQUESTED",
+      "at": "2026-12-23T06:12:13.868Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 1 major (S-13: content after the JSON body ignored, deposit credited), 3 minor (S-14 duplicate property, S-15 shared key space, S-16 no access control)",
+      "brief": "work/FEAT-002-deposit/briefs/09-review-security-reviewer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "principal-engineer",
+      "status": "APPROVE",
+      "at": "2026-12-23T06:12:26.325Z",
+      "guard_blocks": 0,
+      "summary": "0 blocker, 0 major, 3 minor (R-1 = S-13/S-14, recommends fixing with two Jackson properties; R-2 edge test overlap; R-3 stale status line); posted on PR 11",
+      "brief": "work/FEAT-002-deposit/briefs/08-review-principal-engineer.md"
+    },
+    {
+      "stage": "implementation",
+      "agent": "software-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T06:17:32.136Z",
+      "guard_blocks": 1,
+      "summary": "S-13, S-14, R-1 fixed: trailing content and duplicate properties give 400; 314 tests green",
+      "brief": "work/FEAT-002-deposit/briefs/10-implementation-software-engineer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "security-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-23T06:21:46.131Z",
+      "guard_blocks": 0,
+      "summary": "S-13, S-14 resolved; 0 blocker, 0 major, 3 minor open (S-15, S-16, S-17 new: no boundary test at exactly 8,192 bytes with the new settings)",
+      "brief": "work/FEAT-002-deposit/briefs/12-review-security-reviewer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "principal-engineer",
+      "status": "APPROVE",
+      "at": "2026-12-23T06:21:57.548Z",
+      "guard_blocks": 0,
+      "summary": "R-1, S-13, S-14 resolved; 0 blocker, 0 major, 3 minor (R-2, R-3 open; R-4 new: QA report and PR text predate the fix); posted on PR 11",
+      "brief": "work/FEAT-002-deposit/briefs/11-review-principal-engineer.md"
     }
   ],
   "gates": {
@@ -68,7 +140,7 @@
     },
     "G2": {
       "kind": "human",
-      "result": "pending",
+      "result": "pass",
       "checks": [
         {
           "at": "2026-12-23T05:28:08.924Z",
@@ -77,24 +149,72 @@
           "output": "G2 design pre-check (work/FEAT-002-deposit/design.md)\n  [PASS] all required sections present\n  [PASS] every required section has content\n  [PASS] no template placeholders left\n  [PASS] no TBD/TODO markers\n  [PASS] 9 task(s) in the breakdown\n  [PASS] new dependencies stated\n  [PASS] new ADRs stated\n  [PASS] design names this feature's story (FEAT-002-deposit)\nGATE G2: PASS"
         }
       ],
-      "approval": null
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-23T05:32:46.068Z",
+        "by": "human",
+        "evidence": "PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged",
+        "artifacts": {
+          "work/FEAT-002-deposit/design.md": "9136e256becd52d5dc3da4660314eded1456a4c10f0ce2ddedfa2f97ef24524d",
+          "docs/adr/0013-idempotency-key-for-deposits.md": "b53f932fa3b403efc0f448b0c5f8c714d9eb1d4e85e7cb8366d11dcdd106273e"
+        }
+      }
     },
     "G3": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-23T06:00:22.955Z",
+          "script": "g3-build.sh",
+          "exit": 0,
+          "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
+        },
+        {
+          "at": "2026-12-23T06:18:15.136Z",
+          "script": "g3-build.sh",
+          "exit": 0,
+          "output": "G3 build gate (/d/sarmista/banking-app)\n  [PASS] mvn test succeeded\n  [PASS] mvn spotless:check succeeded\nGATE G3: PASS"
+        }
+      ],
       "approval": null
     },
     "G4": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-23T06:09:55.797Z",
+          "script": "g4-tests.sh",
+          "exit": 0,
+          "output": "G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 307 test case(s) executed\n  [PASS] 161 acceptance test case(s) executed\n  [PASS] line coverage 98.9% >= 80%\n  [PASS] all 34 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
+        },
+        {
+          "at": "2026-12-23T06:19:14.511Z",
+          "script": "g4-tests.sh",
+          "exit": 0,
+          "output": "G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 314 test case(s) executed\n  [PASS] 161 acceptance test case(s) executed\n  [PASS] line coverage 98.9% >= 80%\n  [PASS] all 34 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
+        }
+      ],
       "approval": null
     },
     "G5": {
       "kind": "auto",
-      "result": "pending",
-      "checks": [],
+      "result": "pass",
+      "checks": [
+        {
+          "at": "2026-12-23T06:12:33.386Z",
+          "script": "g5-review.sh",
+          "exit": 1,
+          "output": "G5 review gate (work/FEAT-002-deposit)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [FAIL] security: verdict CHANGES REQUESTED\n  [FAIL] security: blocking findings: S-13(major) \nGATE G5: FAIL (2 check(s) failed)"
+        },
+        {
+          "at": "2026-12-23T06:21:59.268Z",
+          "script": "g5-review.sh",
+          "exit": 0,
+          "output": "G5 review gate (work/FEAT-002-deposit)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [PASS] security: verdict APPROVE\n  [PASS] security: no blocker/major findings\nGATE G5: PASS"
+        }
+      ],
       "approval": null
     },
     "G6": {
@@ -105,9 +225,10 @@
     }
   },
   "pr": {
-    "url": null,
-    "number": null,
-    "state": null
+    "url": "https://github.com/SarmistaBarik/banking-app/pull/11",
+    "number": 11,
+    "state": "open",
+    "head": "5484236844e4d00e3247d7969ece1f7f164d1db9"
   },
   "prs": [
     {
@@ -116,13 +237,27 @@
       "number": 9,
       "head": "aaa6881f2bf15cbd997539c81cfd3f9be3f3abcf",
       "merge_commit": "2f2a1df1b3501d37d143c4e3dfa9c2bbe0ae0d71"
+    },
+    {
+      "gate": "G2",
+      "url": "https://github.com/SarmistaBarik/banking-app/pull/10",
+      "number": 10,
+      "head": "3fef456ef6430c6e4c9fe573031cdcbc84fa56ca",
+      "merge_commit": "bdda78d0182daf9579b876a9a8609d123e500bdf"
     }
   ],
   "issues": [
     8
   ],
   "feedback": null,
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-12-23T05:54:41.535Z",
+      "stage": "implementation",
+      "reason": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)",
+      "human_decision": "DI-1: Accept it, continue (Recommended)"
+    }
+  ],
   "history": [
     {
       "at": "2026-12-23T04:53:48.027Z",
@@ -179,6 +314,142 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G2 passed"
+    },
+    {
+      "at": "2026-12-23T05:28:35.283Z",
+      "from": "g2_pr",
+      "to": "g2_human",
+      "event": "pr_opened",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/10 at 3fef456"
+    },
+    {
+      "at": "2026-12-23T05:32:46.068Z",
+      "from": "g2_human",
+      "to": "implementation",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged"
+    },
+    {
+      "at": "2026-12-23T05:54:41.535Z",
+      "from": "implementation",
+      "to": "implementation",
+      "event": "escalated",
+      "actor": "orchestrator",
+      "detail": "software-engineer reported DESIGN ISSUES at implementation - human decides (fix design → reopen G2)"
+    },
+    {
+      "at": "2026-12-23T05:59:15.332Z",
+      "from": "implementation",
+      "to": "implementation",
+      "event": "resumed",
+      "actor": "human",
+      "detail": "DI-1: Accept it, continue (Recommended)"
+    },
+    {
+      "at": "2026-12-23T05:59:43.292Z",
+      "from": "implementation",
+      "to": "g3",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "software-engineer"
+    },
+    {
+      "at": "2026-12-23T06:00:22.958Z",
+      "from": "g3",
+      "to": "acceptance",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-23T06:08:54.488Z",
+      "from": "acceptance",
+      "to": "g4",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "qa-engineer"
+    },
+    {
+      "at": "2026-12-23T06:09:55.799Z",
+      "from": "g4",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G4 passed"
+    },
+    {
+      "at": "2026-12-23T06:10:29.761Z",
+      "from": "pr_open",
+      "to": "review",
+      "event": "pr_opened",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/11 at 35d1e8e"
+    },
+    {
+      "at": "2026-12-23T06:12:26.327Z",
+      "from": "review",
+      "to": "g5",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "principal-engineer + security-reviewer"
+    },
+    {
+      "at": "2026-12-23T06:12:33.389Z",
+      "from": "g5",
+      "to": "implementation",
+      "event": "gate_fail",
+      "actor": "gate",
+      "detail": "G5 fix loop 1/3: see work/FEAT-002-deposit/gates/G5-1.txt"
+    },
+    {
+      "at": "2026-12-23T06:17:32.137Z",
+      "from": "implementation",
+      "to": "g3",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "software-engineer"
+    },
+    {
+      "at": "2026-12-23T06:18:15.138Z",
+      "from": "g3",
+      "to": "g4",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-23T06:19:14.513Z",
+      "from": "g4",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G4 passed"
+    },
+    {
+      "at": "2026-12-23T06:19:23.317Z",
+      "from": "pr_open",
+      "to": "review",
+      "event": "pr_updated",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/11 at 5484236"
+    },
+    {
+      "at": "2026-12-23T06:21:57.549Z",
+      "from": "review",
+      "to": "g5",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "principal-engineer + security-reviewer"
+    },
+    {
+      "at": "2026-12-23T06:21:59.270Z",
+      "from": "g5",
+      "to": "g6_human",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G5 passed"
     }
   ]
 }

@@ -1,0 +1,7 @@
+$ bash scripts/gates/g3-build.sh 
+G3 build gate (/d/sarmista/banking-app)
+  [PASS] mvn test succeeded
+  [PASS] mvn spotless:check succeeded
+GATE G3: PASS
+
+exit 0

@@ -1,0 +1,11 @@
+$ bash scripts/gates/g4-tests.sh work/FEAT-002-deposit
+G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)
+  [PASS] mvn verify succeeded
+  [PASS] 307 test case(s) executed
+  [PASS] 161 acceptance test case(s) executed
+  [PASS] line coverage 98.9% >= 80%
+  [PASS] all 34 ACs traced to acceptance tests
+  [PASS] QA report result PASS
+GATE G4: PASS
+
+exit 0

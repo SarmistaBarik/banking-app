@@ -99,7 +99,8 @@ class AccountLookupAcceptanceTest {
     for (String bad :
         new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%5F1", "AC%2F1"}) {
       MvcResult result = mvc.perform(get(URI.create("/accounts/" + bad))).andReturn();
-      // AC%2F1 is an encoded slash: Tomcat/Spring treat it as a path-level rejection (observed)
+      // MockMvc: Spring decodes AC%2F1 to AC/1, which fails @Pattern. Over real HTTP, Tomcat
+      // rejects an encoded slash itself, also with 400.
       assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
       assertThat(result.getResponse().getContentAsString())
           .as(bad)
