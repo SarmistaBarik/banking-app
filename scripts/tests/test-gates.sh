@@ -49,6 +49,8 @@ lint_case "reviewer granted Bash"                               's/^tools: .*/to
 lint_case "tools line removed (would inherit ALL tools)"        '/^tools:/d'                            security-reviewer
 lint_case "name does not match file"                            's/^name: .*/name: po/'                 product-owner
 lint_case "invalid model"                                       's/^model: .*/model: gpt-4/'            principal-engineer
+lint_case "BA granted a PR merge tool"                          's/^tools: .*/&, mcp__github__merge_pull_request/' product-owner
+lint_case "Developer granted the review tool"                   's/^tools: .*/&, mcp__github__pull_request_review_write/' software-engineer
 d="$TMP/agents-missing"; mkdir -p "$d"; cp "$ROOT"/.claude/agents/*.md "$d/"; rm "$d/qa-engineer.md"
 expect fail "agent file missing" env AGENTS_DIR="$d" bash "$G/lint-agents.sh"
 d="$TMP/agents-extra"; mkdir -p "$d"; cp "$ROOT"/.claude/agents/*.md "$d/"; cp "$d/qa-engineer.md" "$d/helper.md"

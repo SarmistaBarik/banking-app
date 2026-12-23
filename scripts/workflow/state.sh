@@ -8,8 +8,11 @@
 #   agent-result <dir> --agent <role> --status <STATUS> [--summary ".."] [--brief path] [--story-issue|--design-issue]
 #   gate <dir>                                   runs the current stage's gate script and records the result
 #   route <dir> --to implementation|acceptance   (after a G4 failure)
-#   approve|reject <dir> --evidence "<human's verbatim answer>"          (G1, G2)
-#   pr <dir> --url <url> --evidence ".." | merged <dir> --evidence ".." | changes-requested <dir> --evidence ".."
+#   issue <dir> --number <n>                     links a GitHub Issue to the feature
+#   pr <dir> --url <url>                         records the stage's PR (or an update of it) after commit and push
+#   merged <dir> --evidence ".."                 the human merged the PR; verified with git in origin/<base>
+#   changes-requested <dir> --evidence ".."      PR feedback from the human; back to the stage's agent
+#   approve|reject <dir> --evidence ".."         dry runs only (G1, G2): there is no PR to merge
 #   escalate <dir> --reason ".." | resume <dir> --to <stage> --evidence ".." [--grant G3=1]
 #   reopen <dir> --gate G1|G2 --evidence ".." | abandon <dir> --evidence ".."
 # Exit: 0 applied · 1 refused (illegal transition / guard) · 2 usage · 3 invalid state or missing prerequisite.

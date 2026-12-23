@@ -15,6 +15,13 @@ declare -A FORBID=(
   [software-engineer]="" [qa-engineer]=""
   [code-reviewer]="Edit MultiEdit NotebookEdit Bash" [security-reviewer]="Edit MultiEdit NotebookEdit Bash"
 )
+# GitHub MCP tools per role (ADR-0012); the runtime guard is .claude/hooks/guard-github.sh - keep both in step.
+GH_COMMON="issue_read list_issues pull_request_read list_pull_requests add_issue_comment add_reply_to_pull_request_comment"
+declare -A GITHUB_TOOLS=(
+  [product-owner]="$GH_COMMON issue_write"
+  [principal-engineer]="$GH_COMMON pull_request_review_write add_comment_to_pending_review"
+  [software-engineer]="$GH_COMMON" [qa-engineer]="" [code-reviewer]="" [security-reviewer]=""
+)
 
 echo "G0 agent definitions ($DIR)"
 for a in $EXPECTED; do
@@ -35,6 +42,10 @@ for a in $EXPECTED; do
     IFS=', ' read -ra tl <<< "$tools"
     for t in "${tl[@]}"; do
       [[ -z $t ]] && continue
+      if [[ $t == mcp__github__* ]]; then
+        [[ " ${GITHUB_TOOLS[$a]} " == *" ${t#mcp__github__} "* ]] || fail "$a: GitHub tool '$t' breaks this role's boundary"
+        continue
+      fi
       [[ $KNOWN_TOOLS == *" $t "* ]] || fail "$a: unknown tool '$t'"
       [[ " ${FORBID[$a]} " == *" $t "* ]] && fail "$a: tool '$t' breaks this role's boundary"
     done

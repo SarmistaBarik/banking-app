@@ -20,3 +20,4 @@ Owner: the **Principal Engineer** agent drafts; the **human** approves (gate G2)
 | [0009](0009-workflow-state-machine-for-orchestration.md) | Workflow state machine for orchestration | Accepted |
 | [0010](0010-branching-and-merge-strategy-with-remote.md) | Branching and merge strategy with a remote | Accepted |
 | [0011](0011-money-value-object-and-json-amounts.md) | Money value object and string amounts in the API | Accepted |
+| [0012](0012-stage-prs-and-github-mcp.md) | One PR per stage, merge as approval, GitHub MCP | Accepted (amends 0009, 0010) |

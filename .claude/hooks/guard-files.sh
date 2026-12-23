@@ -28,7 +28,7 @@ TARGET="$REL"
 allowed_for() { # agent relpath
   case "$1" in
     product-owner)      case "$2" in work/*/story.md|docs/requirements/*) return 0;; esac ;;
-    principal-engineer) case "$2" in work/*/design.md|docs/adr/*|docs/architecture/*|docs/conventions.md) return 0;; esac ;;
+    principal-engineer) case "$2" in work/*/design.md|work/*/review.md|docs/adr/*|docs/architecture/*|docs/conventions.md) return 0;; esac ;;
     software-engineer)  case "$2" in */acceptance/*) return 1;;
                                      src/main/*|src/test/*|pom.xml|work/*/implementation-notes.md) return 0;; esac ;;
     qa-engineer)        case "$2" in src/test/*/acceptance/*|work/*/qa-report.md) return 0;; esac ;;
@@ -40,7 +40,7 @@ allowed_for() { # agent relpath
 allowed_desc() {
   case "$1" in
     product-owner)      echo "work/*/story.md, docs/requirements/**" ;;
-    principal-engineer) echo "work/*/design.md, docs/adr/**, docs/architecture/**, docs/conventions.md" ;;
+    principal-engineer) echo "work/*/design.md, work/*/review.md, docs/adr/**, docs/architecture/**, docs/conventions.md" ;;
     software-engineer)  echo "src/main/**, src/test/** (not acceptance/), pom.xml, work/*/implementation-notes.md" ;;
     qa-engineer)        echo "src/test/**/acceptance/**, work/*/qa-report.md" ;;
     code-reviewer)      echo "work/*/review.md" ;;

@@ -63,7 +63,7 @@ Principle: **maker/checker separation.** Reviewers are read-only, and builders c
 | Agent | Owns (may write) | Reads | Must NOT | Returns |
 |---|---|---|---|---|
 | Product Owner | `work/*/story.md`, `docs/requirements/` | Human request, requirements | Design or code | Story, Given/When/Then ACs, business rules, open questions |
-| Principal Engineer | `work/*/design.md`, `docs/architecture/`, `docs/adr/` | Story, architecture, code | Write production code | Design, ADRs, task breakdown |
+| Principal Engineer | `work/*/design.md`, `work/*/review.md`, `docs/architecture/`, `docs/adr/` | Story, architecture, code, diff | Write production code | Design, ADRs, task breakdown; code review verdict |
 | Software Engineer | `src/main/**`, `src/test/**` (unit) | Story, design, ADRs | Change requirements/ADRs; add undesigned dependencies | TDD code, implementation notes |
 | QA Engineer | `src/test/**` (acceptance/integration), `work/*/qa-report.md` | Story ACs, code | Modify `src/main/**` | Acceptance tests mapped 1:1 to ACs, QA report |
 | Code Reviewer | `work/*/review.md` | Diff, design, conventions | Edit code | Findings (blocker/major/minor) and a verdict |
@@ -89,17 +89,19 @@ prompt-only until the Phase 3 hooks. Dry-run evidence: `logs/phase-2-agent-dry-r
 ## 5. Workflow and handoffs
 
 ```
- Intake ─► [PO] Requirements ─► G1 ◆HUMAN approves story
-        ─► [PE] Design + ADRs ─► G2 ◆HUMAN approves design/ADRs
+ Intake ─► [BA] Requirements + issue ─► G1 ⚙ ─► PR ─► ◆HUMAN merges
+        ─► [PE] Design + ADRs ─► G2 ⚙ ─► PR ─► ◆HUMAN merges
         ─► [SE] Implement (TDD) ─► G3 ⚙ build + unit tests + format + static analysis
-        ─► [QA] Acceptance tests ─► G4 ⚙ tests green + coverage ≥ threshold + every AC has a test
-        ─► [CR ∥ SR] Review (parallel) ─► G5 ⚙ no blocker/major findings
+        ─► [QA] Acceptance tests ─► G4 ⚙ tests green + coverage ≥ threshold + every AC has a test ─► PR
+        ─► [PE ∥ SR] Review (parallel) ─► G5 ⚙ no blocker/major findings
                  ▲                                   │ fail (max 3 loops → escalate)
                  └──────────── [SE] fix ◄────────────┘
-        ─► G6 ◆HUMAN approves PR/MR ─► merge to master
+        ─► G6 ◆HUMAN merges to master
 ```
 
-◆ = human gate, ⚙ = automated gate.
+◆ = human gate, ⚙ = automated gate. Since [ADR-0012](../adr/0012-stage-prs-and-github-mcp.md) every human gate is the merge
+of a PR, the BA is the `product-owner` agent (the human is the Product Owner), and the PE reviews the code instead of the
+`code-reviewer`, which stays available for extra reviews.
 
 ### Work-item folder (the handoff contract)
 
@@ -147,7 +149,7 @@ Hooks: Phase 3, details in [harness.md](harness.md). Orchestration: Phase 4, det
 | Skills | `/feature` (exists); `/adr`, `/gate`, `/retro` (planned) |
 | Subagents | The six roles |
 | Workflow script | `scripts/workflow/state.sh`: deterministic state machine, only writer of `state.json` (ADR-0009) |
-| MCP | Phase 7: workflow-state server reusing the `state.js` transition logic; Git hosting MCP for PR/MR |
+| MCP | GitHub MCP for issues, PRs and reviews (ADR-0012, guarded by H6); Phase 7: workflow-state server reusing the `state.js` transition logic |
 
 ## 8. Repository structure
 
@@ -182,7 +184,8 @@ banking-app/
 
 See [ADR-0010](../adr/0010-branching-and-merge-strategy-with-remote.md) (supersedes ADR-0006): `master` trunk
 (protected on GitHub), `feature/FEAT-NNN-*` and `chore/<topic>` branches, one Conventional Commit per stage,
-merge via PR only (= gate G6). Agents never push; the orchestrator pushes only with the human's approval for that push.
+merge via PR only. Since ADR-0012 a feature has three PRs (G1, G2, G6), and the orchestrator may push the active feature's
+own branch after a passed gate; any other push needs the human's approval. Role agents never push.
 
 ## 10. Incremental roadmap
 
@@ -195,7 +198,7 @@ merge via PR only (= gate G6). Agents never push; the orchestrator pushes only w
 | 4. Orchestrator | `/feature` skill, `state.json` schema; dry run to G2 | Orchestration, handoffs, HITL |
 | 5. Walking skeleton | Spring Boot 3 / Java 17 / Maven project built through the pipeline | First full loop on low-stakes work |
 | 6. Features | FEAT-001 Balance → FEAT-002 Deposit → FEAT-003 Withdraw, with PR/MR flow | Real loops, review cycles |
-| 7. MCP | Workflow-state MCP server; Git hosting MCP | MCP, tool design |
+| 7. MCP | Workflow-state MCP server (GitHub MCP brought forward by ADR-0012) | MCP, tool design |
 | 8. Loop improvement | `/retro` skill that proposes prompt/harness improvements from logs | Meta-level loop engineering |
 
 Each phase ends with a commit and human review.

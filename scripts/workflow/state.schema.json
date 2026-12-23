@@ -14,7 +14,7 @@
     "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
     "title": { "type": "string" },
     "mode": { "enum": ["normal", "dry-run"] },
-    "stage": { "enum": ["requirements", "g1_check", "g1_human", "design", "g2_check", "g2_human",
+    "stage": { "enum": ["requirements", "g1_check", "g1_pr", "g1_human", "design", "g2_check", "g2_pr", "g2_human",
                         "implementation", "g3", "acceptance", "g4", "review", "g5", "pr_open", "g6_human",
                         "done", "abandoned"] },
     "status": { "enum": ["active", "waiting_human", "fix_required", "escalated", "done", "abandoned"] },
@@ -57,8 +57,19 @@
     "pr": {
       "type": "object", "required": ["url", "number", "state"], "additionalProperties": false,
       "properties": { "url": { "type": ["string", "null"] }, "number": { "type": ["integer", "null"] },
-                      "state": { "enum": [null, "open", "merged", "closed"] } }
+                      "state": { "enum": [null, "open", "merged", "closed"] },
+                      "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" } }
     },
+    "prs": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["gate", "url", "number", "head", "merge_commit"], "additionalProperties": false,
+        "properties": { "gate": { "enum": ["G1", "G2", "G6"] }, "url": { "type": "string" }, "number": { "type": "integer" },
+                        "head": { "type": "string" }, "merge_commit": { "type": ["string", "null"] } }
+      }
+    },
+    "issues": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+    "feedback": { "type": ["string", "null"] },
     "escalations": {
       "type": "array",
       "items": {

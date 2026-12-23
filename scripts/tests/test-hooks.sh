@@ -49,7 +49,11 @@ expect deny  guard-files "PO writes docs/adr/0009-x.md"                "$(W prod
 echo "-- principal-engineer"
 expect allow guard-files "PE writes work/FEAT-001-x/design.md"         "$(W principal-engineer work/FEAT-001-x/design.md)"
 expect allow guard-files "PE writes docs/adr/0009-x.md"                "$(W principal-engineer docs/adr/0009-x.md)"
-expect deny  guard-files "PE writes production code"                   "$(W principal-engineer src/main/java/com/banking/app/X.java)"
+expect allow guard-files "PE writes its code review (review.md)"       "$(W principal-engineer work/FEAT-001-x/review.md)"
+expect deny  guard-files "PE writes security.md"                       "$(W principal-engineer work/FEAT-001-x/security.md)"
+expect deny  guard-files "PE writes .mcp.json"                         "$(W principal-engineer .mcp.json)"
+expect ask   guard-files "main session writes .mcp.json"               "$(W - .mcp.json)"
+expect deny  guard-files "PE writes production code"                  "$(W principal-engineer src/main/java/com/banking/app/X.java)"
 expect deny  guard-files "PE writes pom.xml"                           "$(W principal-engineer pom.xml)"
 echo "-- software-engineer"
 expect allow guard-files "SE writes src/main/.../Account.java"         "$(W software-engineer src/main/java/com/banking/app/domain/Account.java)"
@@ -225,7 +229,11 @@ expect allow guard-shell "main: state.sh gate"                          "$(B - '
 expect allow guard-shell "main: state.sh agent-result"                  "$(B - 'bash scripts/workflow/state.sh agent-result work/FEAT-001-x --agent product-owner --status DONE')"
 expect allow guard-shell "main: state.sh route (orchestrator judgment)" "$(B - 'bash scripts/workflow/state.sh route work/FEAT-001-x --to acceptance')"
 expect allow guard-shell "main: state.sh escalate"                      "$(B - 'bash scripts/workflow/state.sh escalate work/FEAT-001-x --reason x')"
-for c in approve reject resume reopen abandon pr merged changes-requested; do
+expect allow guard-shell "main: state.sh pr (checked by git, no human decision)" "$(B - 'bash scripts/workflow/state.sh pr work/FEAT-001-x --url https://github.com/o/r/pull/1')"
+expect deny  guard-shell "main: gh pr merge (merging is the human's)"   "$(B - 'gh pr merge 7 --merge')"
+expect deny  guard-shell "main: gh api .../merge"                       "$(B - 'gh api -X PUT repos/o/r/pulls/7/merge')"
+expect allow guard-shell "main: gh pr view (read)"                      "$(B - 'gh pr view 7 --json state,mergedAt')"
+for c in approve reject resume reopen abandon merged changes-requested; do
   expect ask guard-shell "main: state.sh $c records a human decision → ask" "$(B - "bash scripts/workflow/state.sh $c work/FEAT-001-x --evidence \"yes\"")"
 done
 expect ask   guard-shell "main: ./state.sh approve after cd"            "$(B - 'cd scripts/workflow && ./state.sh approve ../../work/FEAT-001-x --evidence ok')"
@@ -236,6 +244,54 @@ expect ask   guard-shell "main: touch story.md (fakes agent freshness)" "$(B - '
 expect ask   guard-shell "main: redirect into design.md"                "$(B - 'echo x > work/FEAT-001-x/design.md')"
 expect allow guard-shell "main: cat story.md"                           "$(B - 'cat work/FEAT-001-x/story.md')"
 expect deny  guard-shell "empty command"                                "$(B software-engineer '   ')"
+
+echo
+echo "== guard-github (PreToolUse, GitHub MCP tools)"
+GP="$TMP/ghproj"; mkdir -p "$GP"; git -C "$GP" init -q; git -C "$GP" remote add origin https://github.com/Me/bank.git
+WGP="$(cygpath -w "$GP" 2>/dev/null || echo "$GP")"
+# gh_case <allow|deny|ask> <description> <agent|-> <tool> [extra JSON input fields]   (owner/repo default to this project)
+gh_case() {
+  local json; json="$(node -e '
+    const [agent, tool, extra, cwd] = process.argv.slice(1);
+    const o = { session_id: "t", hook_event_name: "PreToolUse", cwd, tool_name: "mcp__github__" + tool,
+                tool_input: Object.assign({ owner: "Me", repo: "bank" }, JSON.parse(extra)) };
+    if (agent !== "-") o.agent_type = agent;
+    process.stdout.write(JSON.stringify(o));' "$3" "$4" "${5:-{\}}" "$WGP")"
+  CLAUDE_PROJECT_DIR="$WGP" expect "$1" guard-github "$2" "$json"
+}
+gh_case allow "BA creates an issue"                          product-owner issue_write '{"method":"create","title":"x"}'
+gh_case allow "BA reads PR feedback"                         product-owner pull_request_read
+gh_case deny  "BA opens a PR (orchestrator, after the gate)" product-owner create_pull_request '{"base":"master","head":"feature/FEAT-002-deposit"}'
+gh_case deny  "BA submits a review"                          product-owner pull_request_review_write
+gh_case allow "PE posts its review as a comment"             principal-engineer pull_request_review_write '{"method":"create","event":"COMMENT"}'
+gh_case deny  "PE approves a PR on GitHub"                   principal-engineer pull_request_review_write '{"method":"create","event":"APPROVE"}'
+gh_case deny  "PE changes issues"                            principal-engineer issue_write
+gh_case allow "Developer replies to a review comment"        software-engineer add_reply_to_pull_request_comment
+gh_case deny  "Developer submits a review"                   software-engineer pull_request_review_write
+gh_case deny  "security-reviewer has no GitHub tools"        security-reviewer issue_read
+gh_case deny  "general-purpose agent has no GitHub tools"    general-purpose issue_read
+gh_case allow "orchestrator opens a feature PR into master"  - create_pull_request '{"base":"master","head":"feature/FEAT-002-deposit"}'
+gh_case deny  "PR into another base"                         - create_pull_request '{"base":"dev","head":"feature/FEAT-002-deposit"}'
+gh_case deny  "PR from an unexpected branch"                 - create_pull_request '{"base":"master","head":"other:master"}'
+gh_case deny  "orchestrator merges a PR"                     - merge_pull_request '{"pullNumber":7}'
+gh_case deny  "Developer merges a PR"                        software-engineer merge_pull_request '{"pullNumber":7}'
+gh_case deny  "push_files would bypass the file guard"       - push_files
+gh_case deny  "unknown GitHub tool"                          - delete_repository
+gh_case deny  "another repository"                           - issue_read '{"owner":"someone","repo":"else"}'
+gh_case ask   "closing a PR needs the human"                 - update_pull_request '{"pullNumber":7,"state":"closed"}'
+gh_case deny  "changing a PR's base"                         - update_pull_request '{"pullNumber":7,"base":"dev"}'
+expect deny guard-github "unparseable payload -> fail closed" 'not json'
+if node -e '
+  const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks.PreToolUse.map(h => h.matcher);
+  const hit = t => m.some(x => new RegExp("^(?:" + x + ")$").test(t));
+  process.exit(["mcp__github__issue_read", "mcp__github__merge_pull_request", "mcp__other__merge_pull_request", "mcp__other__push_files"].every(hit) ? 0 : 1)' "$ROOT/.claude/settings.json"
+then PASS=$((PASS+1)); echo "  [PASS] settings.json routes GitHub tools (also from a differently named server) to the guard"
+else FAIL=$((FAIL+1)); echo "  [FAIL] settings.json matcher misses GitHub tools"; fi
+if node -e '
+  const c = require("fs").readFileSync(process.argv[1], "utf8"), h = JSON.parse(c).mcpServers.github.headers;
+  process.exit(h.Authorization === "Bearer ${GITHUB_PAT:-}" && !/merge|push_files|file/.test(h["X-MCP-Tools"]) && !/gh[ps]_|github_pat_/.test(c) ? 0 : 1)' "$ROOT/.mcp.json"
+then PASS=$((PASS+1)); echo "  [PASS] .mcp.json: token only by environment variable, no merge or file tools requested"
+else FAIL=$((FAIL+1)); echo "  [FAIL] .mcp.json exposes a token or a forbidden tool"; fi
 
 echo
 echo "== log-agent (SubagentStop / Stop)"

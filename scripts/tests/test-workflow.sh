@@ -30,9 +30,12 @@ printf '| Date | Phase / Feature | Actor | Action | Outcome |\n|---|---|---|---|
 : > "$R/logs/guard-decisions.jsonl"
 printf '| # | Title | Status |\n|---|---|---|\n| [0005](0005-old.md) | Old decision | Accepted |\n| [0009](0009-demo.md) | Demo decision | Proposed |\n' > "$R/docs/adr/README.md"
 printf '# ADR-0005: Old\n\n- **Status:** Accepted\n' > "$R/docs/adr/0005-old.md"
-printf '.ctl/\n' > "$R/.gitignore"
+printf '.ctl/\nwork/DRYRUN-*/\nwork/*/.state.lock\n' > "$R/.gitignore"
 git -C "$R" init -q -b master && git -C "$R" config core.autocrlf false
-git -C "$R" -c user.name=t -c user.email=t@t add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$R" config user.name t && git -C "$R" config user.email t@t
+git -C "$R" add -A && git -C "$R" commit -qm init
+git init -q --bare "$TMP/origin.git"          # stands in for GitHub: PR merges are commits on its master
+git -C "$R" remote add origin "$TMP/origin.git" && git -C "$R" push -q origin master
 
 # ---- helpers ---------------------------------------------------------------------------------------
 OUT=""; RC=0
@@ -61,6 +64,19 @@ field() { node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1]
 story() { printf '# %s\n\n- **Author:** Product Owner agent\n- **Status:** Awaiting approval (G1)\n\nstory v%s\n' "$1" "$RANDOM" > "$R/$1/story.md"; }
 design() { printf '# design\n\n- **Status:** Awaiting approval (G2)\n\n## 11. New ADRs\n\n%s\n\n## 12. Risks\n' "${2:-None}" > "$R/$1/design.md"; }
 write() { echo "content $RANDOM" > "$R/$1/$2"; }
+PRS=https://github.com/o/r/pull; PRN=0
+commit() { git -C "$R" add -A && git -C "$R" commit -qm "${1:-stage}"; }
+push() { git -C "$R" push -q origin HEAD; }
+commit_push() { commit "$@"; push; }
+open_pr() { commit_push; PRN=$((PRN+1)); S pr "$1" --url "$PRS/$PRN"; }
+human_merge() { # [squash]: what the human's merge button does to origin/master with the pushed current branch
+  local base head c; git -C "$R" fetch -q origin
+  base="$(git -C "$R" rev-parse origin/master)"; head="$(git -C "$R" rev-parse "origin/$(git -C "$R" symbolic-ref --short HEAD)")"
+  if [[ ${1:-} == squash ]]; then c="$(git -C "$R" commit-tree "$head^{tree}" -p "$base" -m squash)"
+  else c="$(git -C "$R" commit-tree "$head^{tree}" -p "$base" -p "$head" -m merge)"; fi
+  git -C "$R" push -q origin "+$c:refs/heads/master"
+}
+merge_pr() { open_pr "$1"; human_merge; S merged "$1" --evidence "merged it"; }
 F=work/FEAT-001-demo; D=work/DRYRUN-001-trial
 
 echo "== prerequisites and creation"
@@ -94,14 +110,38 @@ check "G1 pre-check failures are not capped fix loops"                   '[[ $(f
 t 1 "stale story.md (not rewritten this stage) is refused" --match "not written during this stage" -- agent-result $F --agent product-owner --status DONE
 story $F; gate_mode g1-story pass
 t 0 "PO DONE again"                                                      -- agent-result $F --agent product-owner --status DONE
-t 0 "G1 pre-check PASS → waiting for the human" --match "g1_human \[waiting_human\]" -- gate $F
+t 0 "G1 pre-check PASS → requirements PR to open" --match "STAGE: g1_pr \[active\]" -- gate $F
+check "the gate asks for the commit the PR needs"                        "grep -q 'COMMIT: docs(FEAT-001): requirements (G1 check passed)' <<< \"\$OUT\""
 check "gate output saved under gates/"                                   "ls $F/gates/G1-2.txt >/dev/null"
-t 1 "gate cannot be re-run while waiting for the human"                  -- gate $F
-t 2 "approval without the human's evidence is a usage error"             -- approve $F
-t 0 "human rejects → requirements"                                       -- reject $F --evidence "Add an AC for zero amounts"
-check "story Status line records the rejection"                          "grep -q 'Status:\*\* Changes requested (G1' $F/story.md"
-story $F; S agent-result $F --agent product-owner --status DONE; S gate $F
-t 0 "human approves → design" --match "COMMIT: docs\(FEAT-001\): requirements \(G1 approved\)" -- approve $F --evidence "Approved, go ahead"
+t 1 "gate cannot be re-run while a PR is due"                            -- gate $F
+t 2 "pr without a GitHub PR URL refused"                                 -- pr $F --url https://example.com/x
+t 1 "requirements PR refused without a linked GitHub Issue" --match "no GitHub Issue is recorded" -- pr $F --url $PRS/1
+t 2 "issue needs a number"                                               -- issue $F --number abc
+t 0 "GitHub Issue linked" --match "ISSUES: #11"                          -- issue $F --number 11
+t 1 "PR refused while the story is uncommitted" --match "uncommitted changes" -- pr $F --url $PRS/1
+commit
+t 1 "PR refused while the branch is not pushed" --match "Push the branch first" -- pr $F --url $PRS/1
+push
+t 0 "requirements PR recorded → waiting for the human" --match "g1_human \[waiting_human\]" -- pr $F --url $PRS/1; PRN=1
+t 0 "show: who, what and why it is waiting" --match "BLOCKED: waiting for the human to merge $PRS/1" -- show $F
+check "show: the owner is the human, issue and PR are listed"            "grep -q 'OWNER: the human' <<< \"\$OUT\" && grep -q 'ISSUES: #11' <<< \"\$OUT\" && grep -q 'PRS: $PRS/1 (open)' <<< \"\$OUT\""
+t 1 "PE cannot start before the requirements PR is merged"               -- agent-result $F --agent principal-engineer --status DONE
+t 1 "a chat approval does not pass G1" --match "approval is the human's merge" -- approve $F --evidence "looks good"
+t 1 "claiming a merge that did not happen is refused" --match "is not merged into master yet" -- merged $F --evidence "merged"
+t 2 "feedback must be quoted"                                            -- changes-requested $F
+t 0 "human requests changes on the PR → requirements"                    -- changes-requested $F --evidence "Add an AC for zero amounts"
+check "story Status line records the feedback"                           "grep -q 'Status:\*\* Changes requested (G1' $F/story.md"
+t 0 "show: pending feedback, and the BA owns the next step" --match "FEEDBACK: to address: Add an AC for zero amounts" -- show $F
+check "show: owner is the Business Analyst"                              "grep -q 'OWNER: Business Analyst (product-owner)' <<< \"\$OUT\""
+story $F; S agent-result $F --agent product-owner --status DONE; S gate $F; commit_push
+t 1 "a second PR for the same stage is refused" --match "Update that PR" -- pr $F --url $PRS/2
+t 0 "the revision updates the same PR" --match "g1_human"                -- pr $F --url $PRS/1
+check "feedback cleared once the PR is updated"                          '[[ $(field $F feedback) == null ]]'
+human_merge
+t 2 "merged needs the human's words"                                     -- merged $F
+t 0 "human merged → design; approval commit suggested" --match "COMMIT: docs\(FEAT-001\): record G1 approval \(PR 1 merged\)" -- merged $F --evidence "Approved, go ahead"
+check "the merged PR is kept with its merge commit"                      "[[ \$(node -e 'const p=require(\"./$F/state.json\").prs[0];console.log(p.gate,p.number,p.merge_commit)') == \"G1 1 \$(git rev-parse origin/master)\" ]]"
+check "the branch now contains the merge"                                "git merge-base --is-ancestor origin/master HEAD"
 check "story Status line records the approval"                           "grep -q 'Status:\*\* Approved (G1' $F/story.md"
 check "approval stores the sha256 of the approved story.md"               "[[ \$(node -e 'const s=require(\"./$F/state.json\");console.log(s.gates.G1.approval.artifacts[\"$F/story.md\"])') == \$(tr -d '\\r' < $F/story.md | sha256sum | cut -c1-64) ]]"
 check "approval evidence is verbatim"                                    "grep -q 'Approved, go ahead' $F/state.json"
@@ -113,16 +153,24 @@ t 0 "show warns about the invalidated approval" --match "WARNING: human approval
 t 0 "human reopens G1 → requirements, approvals cleared"                 -- reopen $F --gate G1 --evidence "re-approve after edit"
 check "reopen also withdraws the story's Approved status line"           "grep -q 'Status:\*\* Changes requested (G1 reopened' $F/story.md"
 check "G1 approval cleared"                                              '[[ $(field $F gates.G1.approval) == null ]]'
-story $F; S agent-result $F --agent product-owner --status DONE; S gate $F; S approve $F --evidence "approved again"
+story $F; S agent-result $F --agent product-owner --status DONE; S gate $F; commit_push
+t 1 "an already merged PR cannot be reused" --match "already merged"    -- pr $F --url $PRS/1
+merge_pr $F
 check "back at design after re-approval"                                 '[[ $(field $F stage) == design ]]'
 
 echo; echo "== design and G2"
 design $F "ADR-0009 Demo decision (follows the accepted ADR-0005)"
 t 0 "PE DONE → g2_check"                                                 -- agent-result $F --agent principal-engineer --status DONE
-t 0 "G2 pre-check PASS → waiting for the human"                          -- gate $F
-t 1 "approval refused: design lists ADR-0009 but the file is missing" --match "ADR-0009" -- approve $F --evidence "ok"
+t 0 "G2 pre-check PASS → architecture PR to open" --match "STAGE: g2_pr" -- gate $F
+commit_push
+t 1 "PR refused: design lists ADR-0009 but the file is missing" --match "ADR-0009" -- pr $F --url $PRS/3
 printf '# ADR-0009: Demo\n\n- **Status:** Proposed\n- **Date:** x\n' > "$R/docs/adr/0009-demo.md"
-t 0 "human approves design → implementation, ADR accepted" --match "ADR-0009 → Accepted" -- approve $F --evidence "design approved"
+open_pr $F
+t 1 "Developer cannot start before the architecture PR is merged"        -- agent-result $F --agent software-engineer --status DONE
+human_merge squash
+t 1 "a squash merge is not accepted as proof, with the reason" --match "Create a merge commit" -- merged $F --evidence "merged"
+git -C "$R" push -q origin "+refs/remotes/origin/master^:refs/heads/master"; git -C "$R" fetch -q origin; human_merge
+t 0 "human merged the design → implementation, ADR accepted" --match "ADR-0009 → Accepted" -- merged $F --evidence "design approved"
 check "ADR status line flipped to Accepted"                              "grep -q 'Status:\*\* Accepted (.*G2 of FEAT-001)' docs/adr/0009-demo.md"
 check "ADR index row flipped to Accepted"                                "grep -q '| \[0009\](0009-demo.md) | Demo decision | Accepted |' docs/adr/README.md"
 check "G2 approval hashes design.md and the ADR"                         "grep -q 'docs/adr/0009-demo.md' $F/state.json"
@@ -133,7 +181,10 @@ check "reopened ADR index row is Proposed again"                         "grep -
 check "design Status line records the reopen"                            "grep -q 'Status:\*\* Changes requested (G2 reopened' $F/design.md"
 check "the other ADR (0005) is untouched"                                "grep -q 'Status:\*\* Accepted$' docs/adr/0005-old.md && grep -q '| \[0005\](0005-old.md) | Old decision | Accepted |' docs/adr/README.md"
 design $F "ADR-0009 Demo decision (follows the accepted ADR-0005)"; S agent-result $F --agent principal-engineer --status DONE; S gate $F
-t 0 "re-approved design accepts ADR-0009 again" --match "ADR-0009 → Accepted" -- approve $F --evidence "revised design approved"
+mkdir -p "$R/src"; echo x > "$R/src/early.txt"; open_pr $F
+check "a design PR that also carries code warns the human"               "grep -q 'WARNING: this G2 PR also contains code' <<< \"\$OUT\""
+human_merge
+t 0 "re-approved design accepts ADR-0009 again" --match "ADR-0009 → Accepted" -- merged $F --evidence "revised design approved"
 
 echo; echo "== implementation, G3 fix loops and escalation"
 t 1 "SE DONE without implementation-notes.md refused" --match "implementation-notes.md was not written" -- agent-result $F --agent software-engineer --status DONE
@@ -162,12 +213,18 @@ t 0 "G4 FAIL → fix_required (owner must be decided)" --match "fix_required" --
 t 2 "route to a non-owner stage refused"                                 -- route $F --to review
 t 0 "route to acceptance → fix loop 1/3 (G4)" --match "fix loop 1/3 \(G4\)" -- route $F --to acceptance
 write $F qa-report.md; S agent-result $F --agent qa-engineer --status PASS; gate_mode g4-tests pass
-t 0 "G4 PASS → review, changes.diff written" --match "DIFF: work/FEAT-001-demo/changes.diff" -- gate $F
+t 0 "G4 PASS → implementation PR to open" --match "STAGE: pr_open"       -- gate $F
+commit_push; PRN=$((PRN+1)); IMPL=$PRS/$PRN
+t 0 "implementation PR recorded → review, changes.diff written" --match "DIFF: work/FEAT-001-demo/changes.diff" -- pr $F --url $IMPL
 check "changes.diff exists"                                              "[[ -s $F/changes.diff ]]"
 
 echo; echo "== review (parallel) and G5"
+t 1 "merge is not accepted before the review is finished"                -- merged $F --evidence "merged"
+t 1 "code-reviewer no longer owns the review"                            -- agent-result $F --agent code-reviewer --status APPROVE
+t 1 "PE verdict without review.md is refused" --match "review.md was not written" -- agent-result $F --agent principal-engineer --status APPROVE
 write $F review.md
-t 0 "code-reviewer alone does not finish the stage" --match "still needed in review: security-reviewer" -- agent-result $F --agent code-reviewer --status APPROVE
+t 2 "PE must answer a review with a verdict, not DONE"                   -- agent-result $F --agent principal-engineer --status DONE
+t 0 "PE review alone does not finish the stage" --match "still needed in review: security-reviewer" -- agent-result $F --agent principal-engineer --status APPROVE
 write $F security.md
 t 0 "both reviewers done → g5" --match "STAGE: g5"                       -- agent-result $F --agent security-reviewer --status "CHANGES REQUESTED"
 gate_mode g5-review fail
@@ -176,16 +233,26 @@ write $F implementation-notes.md; S agent-result $F --agent software-engineer --
 t 0 "after a G5 fix: G3 PASS → g4 (QA already ran)" --match "STAGE: g4" -- gate $F
 check "commit subject names the fix loop (no repeated identical subjects)" "grep -q 'COMMIT: feat(FEAT-001): implementation (G3 passed, G5 fix loop 1)' <<< \"\$OUT\""
 check "G5 loop still shown as active during the re-check"                '[[ $(field $F active_loop) == G5 && $(field $F loop) == 1 ]]'
-S gate $F; write $F review.md; write $F security.md
-S agent-result $F --agent code-reviewer --status APPROVE; S agent-result $F --agent security-reviewer --status APPROVE; gate_mode g5-review pass
-t 0 "G5 PASS → pr_open, commit suggested" --match "COMMIT: docs\(FEAT-001\): reviews" -- gate $F
+reviews_pass() { # from g4: same PR updated, both reviewers approve, G5 passes
+  S gate $F; commit_push; S pr $F --url $IMPL; write $F review.md; write $F security.md
+  S agent-result $F --agent principal-engineer --status APPROVE; S agent-result $F --agent security-reviewer --status APPROVE
+}
+reviews_pass; gate_mode g5-review pass
+check "fixes went to the same implementation PR"                         "[[ \$(field $F pr.url) == $IMPL && \$(field $F stage) == g5 ]]"
+t 0 "G5 PASS → the human's final review" --match "STAGE: g6_human \[waiting_human\]" -- gate $F
 
-echo; echo "== PR and G6"
-t 2 "pr without a URL refused"                                           -- pr $F --evidence "push ok"
-t 1 "merged refused before a PR exists"                                  -- merged $F --evidence "x"
-t 0 "pr recorded with the human's approval → g6_human"                   -- pr $F --url https://github.com/o/r/pull/1 --number 1 --evidence "yes, push and open the PR"
-t 0 "merge verified → done"                                              -- merged $F --evidence "gh pr view 1: MERGED"
+echo; echo "== final human approval (G6)"
+t 1 "PE approval does not complete the feature" --match "is not merged"  -- merged $F --evidence "PE approved"
+t 0 "human feedback → Developer" --match "STAGE: implementation"         -- changes-requested $F --evidence "Rename the method"
+check "G3-G5 must pass again"                                            '[[ $(field $F gates.G5.result) == pending ]]'
+write $F implementation-notes.md; S agent-result $F --agent software-engineer --status DONE; S gate $F; reviews_pass; S gate $F
+commit; human_merge
+t 1 "merged without the latest local commits (reviews not pushed) is refused" --match "without the latest local commits" -- merged $F --evidence "merged"
+push; human_merge
+t 0 "merge verified → done" --match "COMMIT: docs\(FEAT-001\): record G6 approval" -- merged $F --evidence "merged it"
+check "three stages, each with its merged PR"                            "[[ \$(node -e 'console.log([...new Set(require(\"./$F/state.json\").prs.map(p=>p.gate))].join())') == G1,G2,G6 ]]"
 t 1 "no transitions after done"                                          -- escalate $F --reason x
+commit; git -C "$R" push -q origin HEAD:master; git -C "$R" fetch -q origin master:master
 
 echo; echo "== branch, tampering and corruption guards"
 git -C "$R" switch -qc feature/FEAT-002-x
@@ -237,10 +304,11 @@ git -C "$R" switch -qc feature/FEAT-003-fix master
 S create --id FEAT-003 --slug fix --title Fix --request "review fixes"; F3=work/FEAT-003-fix
 printf '# ADR-0010: Context\n\n- **Status:** Proposed\n' > "$R/docs/adr/0010-ctx.md"
 printf '# ADR-0012: New\n\n- **Status:** Proposed\n' > "$R/docs/adr/0012-new.md"
-story $F3; S agent-result $F3 --agent product-owner --status DONE; S gate $F3; S approve $F3 --evidence ok
+S issue $F3 --number 31
+story $F3; S agent-result $F3 --agent product-owner --status DONE; S gate $F3; merge_pr $F3
 design $F3 "$(printf 'ADR-0012 New thing (attached, status Proposed)\nThis also relates to ADR-0010, which stays open.')"
-S agent-result $F3 --agent principal-engineer --status DONE; S gate $F3
-t 0 "M5: G2 accepts the ADR the design declares" --match "ADR-0012 → Accepted" -- approve $F3 --evidence ok
+S agent-result $F3 --agent principal-engineer --status DONE; S gate $F3; open_pr $F3; human_merge
+t 0 "M5: G2 accepts the ADR the design declares" --match "ADR-0012 → Accepted" -- merged $F3 --evidence ok
 check "M5: an ADR only mentioned in a sentence stays Proposed and is not hashed" "grep -q 'Status:\*\* Proposed$' docs/adr/0010-ctx.md && ! grep -q '0010-ctx.md' $F3/state.json"
 
 mkdir -p "$R/src/main"; echo 'class Committed {}' > "$R/src/main/Committed.java"; echo 'class App {}' > "$R/src/main/App.java"
@@ -255,20 +323,24 @@ gate_mode g3-build exit2; S resume $F3 --evidence "gate fixed"
 t 0 "M3: exit 2 is outside the gate contract → not evaluable" --match "exited 2, outside the gate contract" -- gate $F3
 gate_mode g3-build pass; S resume $F3 --evidence "gate fixed again"
 t 0 "G3 PASS after the harness fix → acceptance" --match "STAGE: acceptance" -- gate $F3
-git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm "feat(FEAT-003): implementation"
+commit "feat(FEAT-003): implementation"
 echo 'class App { int uncommitted; }' > "$R/src/main/App.java"
 mkdir -p "$R/src/test/acceptance"; echo 'class FixAcceptanceTest {}' > "$R/src/test/acceptance/FixAcceptanceTest.java"
 write $F3 qa-report.md; S agent-result $F3 --agent qa-engineer --status PASS
-t 0 "G4 PASS → review (QA's work not committed yet)" --match "uncommitted and untracked files included" -- gate $F3
-check "M1: changes.diff has the untracked acceptance test's content"  "grep -q '^+class FixAcceptanceTest' $F3/changes.diff"
-check "M1: changes.diff has uncommitted edits to tracked files"       "grep -q '^+class App { int uncommitted; }' $F3/changes.diff"
+S gate $F3; PRN=$((PRN+1))
+t 1 "M1: the PR is refused while QA's work is uncommitted" --match "FixAcceptanceTest|src/test" -- pr $F3 --url $PRS/$PRN
+commit_push
+t 0 "implementation PR → review"                                     -- pr $F3 --url $PRS/$PRN
+check "M1: changes.diff has the acceptance test's content"            "grep -q '^+class FixAcceptanceTest' $F3/changes.diff"
+check "M1: changes.diff has later edits to tracked files"             "grep -q '^+class App { int uncommitted; }' $F3/changes.diff"
+check "changes.diff leaves out what the earlier PRs already merged"   "! grep -q 'ADR-0010: Context' $F3/changes.diff"
 check "M1: changes.diff has committed changes since the base"         "grep -q '^+class Committed' $F3/changes.diff"
 check "M1: workflow bookkeeping (feature folder, logs/) is left out"  "! grep -qE '^diff --git a/($F3|logs)/' $F3/changes.diff"
 
 write $F3 review.md; write $F3 security.md
-(cd "$R" && { bash scripts/workflow/state.sh agent-result $F3 --agent code-reviewer --status APPROVE >/dev/null 2>&1 &
+(cd "$R" && { bash scripts/workflow/state.sh agent-result $F3 --agent principal-engineer --status APPROVE >/dev/null 2>&1 &
               bash scripts/workflow/state.sh agent-result $F3 --agent security-reviewer --status APPROVE >/dev/null 2>&1 &
-              bash scripts/workflow/state.sh agent-result $F3 --agent code-reviewer --status APPROVE >/dev/null 2>&1 & wait; })
+              bash scripts/workflow/state.sh agent-result $F3 --agent principal-engineer --status APPROVE >/dev/null 2>&1 & wait; })
 check "M2: parallel reviewer results are all kept (no lost update) → g5" '[[ $(field $F3 stage) == g5 && $(node -e "console.log(require(\"./$F3/state.json\").runs.filter(r=>r.stage===\"review\").length)") -ge 2 ]]'
 check "M2: no lock or temp file left behind"                         "[[ ! -e $F3/.state.lock ]] && ! ls $F3/state.json.*.tmp >/dev/null 2>&1"
 echo "999999 2026-01-01T00:00:00Z" > "$R/$F3/.state.lock"
@@ -278,6 +350,10 @@ sleep 1
 t 1 "M2: while another command holds the lock, a command waits, then is refused" --match "still running" -- resume $F3 --evidence "continue"
 kill $HOLDER 2>/dev/null; wait $HOLDER 2>/dev/null; rm -f "$R/$F3/.state.lock"
 t 0 "M2: works again once the lock is released"                     -- resume $F3 --evidence "continue"
+human_merge; S gate $F3; commit_push   # the human merged before the review was finished
+t 1 "PR merged early: the review reports are not in it, so not done" --match "without the latest local commits" -- merged $F3 --evidence "merged"
+S escalate $F3 --reason "PR merged before the review was finished"; S resume $F3 --to pr_open --evidence "open a follow-up PR"
+t 0 "PR merged early: a follow-up PR is accepted and reviewed"      -- pr $F3 --url $PRS/99
 
 printf '# ADR-0013: Dry\n\n- **Status:** Proposed\n' > "$R/docs/adr/0013-dry.md"
 S create --id DRYRUN-002 --slug adr --title A --request r; D2=work/DRYRUN-002-adr
@@ -285,6 +361,14 @@ story $D2; S agent-result $D2 --agent product-owner --status DONE; S gate $D2; S
 design $D2 "ADR-0013 Dry decision"; S agent-result $D2 --agent principal-engineer --status DONE; S gate $D2
 t 0 "M5: dry-run G2 approval never changes tracked ADR files" --match "ADR-0013 stays Proposed" -- approve $D2 --evidence ok
 check "M5: the dry-run ADR is still Proposed in file and index"      "grep -q 'Status:\*\* Proposed$' docs/adr/0013-dry.md"
+echo 'class Untracked {}' > "$R/src/main/Untracked.java"
+write $D2 implementation-notes.md; S agent-result $D2 --agent software-engineer --status DONE; S gate $D2
+write $D2 qa-report.md; S agent-result $D2 --agent qa-engineer --status PASS
+t 0 "dry run goes from G4 to review without a PR" --match "STAGE: review" -- gate $D2
+check "M1: a dry run's changes.diff has untracked files"             "grep -q '^+class Untracked' $D2/changes.diff"
+write $D2 review.md; write $D2 security.md
+S agent-result $D2 --agent principal-engineer --status APPROVE; S agent-result $D2 --agent security-reviewer --status APPROVE
+t 0 "dry run ends after G5" --match "STAGE: done"                    -- gate $D2
 
 echo; echo "== logs"
 check "dry runs leave the tracked execution log untouched (tree stays clean)" "! grep -q 'DRYRUN-001' logs/execution-log.md && grep -q 'abandoned' $D/log.md"
