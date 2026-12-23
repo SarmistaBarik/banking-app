@@ -4,10 +4,10 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "pr_open",
-  "status": "active",
-  "loop": 1,
-  "active_loop": "G5",
+  "stage": "g6_human",
+  "status": "waiting_human",
+  "loop": 0,
+  "active_loop": null,
   "loops": {
     "G3": 0,
     "G4": 0,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T06:19:14.515Z",
-  "stage_entered": "2026-12-23T06:19:14.513Z",
+  "updated": "2026-12-23T06:21:59.272Z",
+  "stage_entered": "2026-12-23T06:21:59.270Z",
   "runs": [
     {
       "stage": "requirements",
@@ -96,6 +96,24 @@
       "guard_blocks": 1,
       "summary": "S-13, S-14, R-1 fixed: trailing content and duplicate properties give 400; 314 tests green",
       "brief": "work/FEAT-002-deposit/briefs/10-implementation-software-engineer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "security-reviewer",
+      "status": "APPROVE",
+      "at": "2026-12-23T06:21:46.131Z",
+      "guard_blocks": 0,
+      "summary": "S-13, S-14 resolved; 0 blocker, 0 major, 3 minor open (S-15, S-16, S-17 new: no boundary test at exactly 8,192 bytes with the new settings)",
+      "brief": "work/FEAT-002-deposit/briefs/12-review-security-reviewer.md"
+    },
+    {
+      "stage": "review",
+      "agent": "principal-engineer",
+      "status": "APPROVE",
+      "at": "2026-12-23T06:21:57.548Z",
+      "guard_blocks": 0,
+      "summary": "R-1, S-13, S-14 resolved; 0 blocker, 0 major, 3 minor (R-2, R-3 open; R-4 new: QA report and PR text predate the fix); posted on PR 11",
+      "brief": "work/FEAT-002-deposit/briefs/11-review-principal-engineer.md"
     }
   ],
   "gates": {
@@ -182,13 +200,19 @@
     },
     "G5": {
       "kind": "auto",
-      "result": "fail",
+      "result": "pass",
       "checks": [
         {
           "at": "2026-12-23T06:12:33.386Z",
           "script": "g5-review.sh",
           "exit": 1,
           "output": "G5 review gate (work/FEAT-002-deposit)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [FAIL] security: verdict CHANGES REQUESTED\n  [FAIL] security: blocking findings: S-13(major) \nGATE G5: FAIL (2 check(s) failed)"
+        },
+        {
+          "at": "2026-12-23T06:21:59.268Z",
+          "script": "g5-review.sh",
+          "exit": 0,
+          "output": "G5 review gate (work/FEAT-002-deposit)\n  [PASS] review: verdict APPROVE\n  [PASS] review: no blocker/major findings\n  [PASS] security: verdict APPROVE\n  [PASS] security: no blocker/major findings\nGATE G5: PASS"
         }
       ],
       "approval": null
@@ -204,7 +228,7 @@
     "url": "https://github.com/SarmistaBarik/banking-app/pull/11",
     "number": 11,
     "state": "open",
-    "head": "35d1e8e5969a6773cdf6d7a712f21e571580afcb"
+    "head": "5484236844e4d00e3247d7969ece1f7f164d1db9"
   },
   "prs": [
     {
@@ -402,6 +426,30 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G4 passed"
+    },
+    {
+      "at": "2026-12-23T06:19:23.317Z",
+      "from": "pr_open",
+      "to": "review",
+      "event": "pr_updated",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/11 at 5484236"
+    },
+    {
+      "at": "2026-12-23T06:21:57.549Z",
+      "from": "review",
+      "to": "g5",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "principal-engineer + security-reviewer"
+    },
+    {
+      "at": "2026-12-23T06:21:59.270Z",
+      "from": "g5",
+      "to": "g6_human",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G5 passed"
     }
   ]
 }

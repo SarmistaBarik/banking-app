@@ -1,33 +1,24 @@
 # FEAT-002 Code Review
 
 - **Reviewer:** Principal Engineer agent
-- **Fix loop:** 0 / 3 (initial review)
-- **Scope:** commits `bdda78d..35d1e8e` on `feature/FEAT-002-deposit` (`changes.diff`)
+- **Fix loop:** 1 / 3 (re-review)
+- **Scope:** fix commit `a469646` on `feature/FEAT-002-deposit`; the rest of `bdda78d..5484236` was reviewed in the initial review and not repeated
 - **Date:** 2026-12-23
 
 ## Verdict
 
 **APPROVE**
 
-No blocker or major finding. This was a review by reading: nothing was built or run. Test results are those reported by G3, G4 and QA.
-R-1 is worth fixing before FEAT-003 copies this request handling.
+R-1, S-13 and S-14 are resolved. No blocker or major finding is open; the open minor ones do not block.
+This was a review by reading: nothing was built or run. Test results are those of G3 and G4 (314 tests passed).
 
 ## Findings
 
 | ID | Severity | Location | Finding | Why it matters | Suggested fix |
 |---|---|---|---|---|---|
-| R-1 | minor | `src/main/java/com/banking/app/api/RequestLimitsConfiguration.java:16` | **Design gap (QA observation).** Text or a second object after the JSON body is ignored and the first object is deposited. A property sent twice takes the last value. | The balance changes on a request that is not one clean deposit. A client that sends two objects gets one confirmation and may believe both counted. Rationale for the severity is below. | Set `spring.jackson.deserialization.fail-on-trailing-tokens=true` and `spring.jackson.parser.strict-duplicate-detection=true` in `application.properties`. Expected result: the existing generic 400. Add `FEAT-002 AC-19` tests for trailing text, a second object and a repeated `amount`. |
-| R-2 | minor | `src/test/java/com/banking/app/acceptance/DepositFailureAcceptanceTest.java:97` | The AC-33 edge test says the copy is sent "alongside" the failing one, but nothing makes the two calls overlap. | It also passes when the calls run one after the other, so it does not prove the simultaneous case its name claims. AC-33 itself is covered by `ac33_failedKeyStaysFree`. | Hold the first `update` on a latch until the second call has started, or rename the test. |
-| R-3 | minor | `docs/requirements/business-rules.md:4` | The status still says "Awaiting approval (G1, with FEAT-002)", although G1 was approved. | FEAT-003 builds on these rules and would read them as unapproved. | The product-owner updates the line. |
-
-### Why R-1 is minor
-
-- **AC-19:** it covers content that "is garbled and cannot be read". Here a complete deposit was read, so the AC as worded is not broken. The AC-19 test covers unreadable bodies only.
-- **BR-5:** nothing internal is disclosed. BR-5 asks for a rejection only when a request cannot be understood, which is arguable here.
-- **Money:** one deposit is recorded, for an amount the client did send, and the confirmation states the true new balance. The key still prevents double counting.
-- **Design:** section 5 says a "garbled" body gives 400 but does not define trailing content or repeated properties. That is a gap in my design, not a deviation by the implementation.
-- **Why fix it soon:** rejecting such bodies later would break clients that had come to rely on them. For withdrawals the same leniency would take money out.
-- **Side effect:** from reading the code, content after a complete object is probably not counted against the body limit either, so design section 7 ("over about 16 KiB is always refused") would not hold for it. Failing on trailing content would also close this.
+| R-2 | minor (open, deferred) | `src/test/java/com/banking/app/acceptance/DepositFailureAcceptanceTest.java:97` | The AC-33 edge test says the copy is sent "alongside" the failing one, but nothing makes the two calls overlap. | It also passes when the calls run one after the other. AC-33 itself is covered by `ac33_failedKeyStaysFree`. | Hold the first `update` on a latch until the second call has started, or rename the test. |
+| R-3 | minor (open, deferred) | `docs/requirements/business-rules.md:4` | The status still says "Awaiting approval (G1, with FEAT-002)", although G1 was approved. | FEAT-003 builds on these rules and would read them as unapproved. | The product-owner updates the line. |
+| R-4 | minor (new) | `work/FEAT-002-deposit/qa-report.md:7`, `:76-78`; PR 11 description | Both predate the fix: they give 307 tests (G4 now counts 314) and say that text after the JSON body is ignored and a repeated property takes the last value. | The human reads them when deciding on the merge, and they describe behaviour that no longer exists. | The qa-engineer updates the report, the orchestrator the PR description. No code change. |
 
 ### Severity definitions
 
@@ -37,26 +28,34 @@ R-1 is worth fixing before FEAT-003 copies this request handling.
 
 ## Checked
 
-- [x] Implements every AC in the story. Each of AC-1 to AC-34 has a test labelled `FEAT-002 AC-n` whose assertions match that AC; the only label that overstates its test is the edge case in R-2.
-- [x] Conforms to the design and ADRs 0005, 0011 and 0013
-- [x] Conventions (`docs/conventions.md`): dependency rule, `BigDecimal` in `Money`, constructor injection, Problem Details, concurrent tests
+- [x] Implements every AC in the story: AC-1 to AC-34 were checked in the initial review; the fix adds AC-19 cases
+- [x] Conforms to the design and ADRs: the fix uses the existing generic 400 of design section 5 and adds no dependency
+- [x] Conventions (`docs/conventions.md`)
 
-| Area | Result |
+The two settings, checked against the code and from knowledge of Jackson and Spring Boot 3.5:
+
+| Question | Result |
 |---|---|
-| `recordOnce` | `computeIfAbsent` runs the operation at most once per key, makes copies wait, and records nothing if it throws. The deterministic unit test proves the waiting. |
-| `update` inside `recordOnce` | Two separate maps, always locked key first, then account. The change function calls no repository, so there is no deadlock or recursive update. |
-| Failure between balance and key | After `update` returns, only the `AcceptedDeposit` is built and stored. This is the residual risk accepted in ADR-0013. |
-| Conflict check | Compares the whole `Deposit`; scale is always 2, so 10 equals 10.00. It runs outside the lock on immutable data. |
-| Error mapping | Matches design section 5. Details are fixed texts, and no exception message contains input. An uncommitted response can no longer become an empty 200. |
-| Regression | FEAT-001 behaviour is unchanged. The `Money` change only refuses negative scales, which sums of `Money` never have. The body limit applies to all JSON requests. |
+| Do the settings reach the mapper that reads requests? | Yes. Spring Boot applies them to the mapper it builds, and `@WebMvcTest` loads the same `application.properties`, so the tests use the real settings. |
+| Do they work with the size limit? | Yes. The customizer changes only the read constraints of the same factory and does not reset the features. The case with 20 KB of trailing whitespace proves it: only the size limit can refuse that body. Design section 7 ("over about 16 KiB is always refused") now also holds for content after the object. |
+| Is the error correct? | Yes. All three faults are Jackson processing errors, which become `HttpMessageNotReadableException` and the generic 400. No input is echoed. |
+| Is money safe? | Yes. The body is read completely before the controller runs. The tests assert that `DepositService` is never called, so neither balance nor key changes. |
+| Does it break anything? | No. `DepositController` has the only request body, and the other endpoints only write JSON. Valid bodies, trailing whitespace and unknown properties are still accepted. A repeated unknown property is now refused too, which is consistent. |
 
-**Not findings, already decided by the human:** DI-1, unbounded key store (BR-23), no authentication (BR-12), body limit of about 8 KiB, `10.500` rejected.
+**Confirmation asked for in S-14:** refusing repeated properties is the intended design. The approved design does not state either rule, so the FEAT-003 design
+should: a request body is one JSON document with no repeated property.
 
-**For the FEAT-003 design:** `InvalidAmountException` now maps to 400, so an overdraft must be checked before `Money.minus` and needs its own exception (design T3).
-The amount pattern sits inline in `DepositRequest`; share it if withdrawals use the same format.
+**For the FEAT-003 design** (from the initial review): `InvalidAmountException` maps to 400, so an overdraft must be checked before `Money.minus` and needs
+its own exception (design T3). Share the amount pattern in `DepositRequest` if withdrawals use the same format.
 
 ## Resolved from previous iteration
 
 | ID | Status |
 |---|---|
-| - | None, initial review |
+| R-1 | **Resolved** in `a469646`: both settings are on, with tests for trailing text, a second object, a 20 KB tail and a repeated `amount` or `currency` |
+| S-13 | **Resolved** from the code-review side by the same change; the security-reviewer gives its own status |
+| S-14 | **Resolved** from the code-review side by the same change; design intent confirmed above |
+| R-2 | Not resolved, deliberately left open (minor) |
+| R-3 | Not resolved, deliberately left open (minor) |
+| S-15 | Not resolved, deliberately left open (minor): shared key space. The ADR-0013 follow-up is for the principal-engineer in a later design stage. |
+| S-16 | Not resolved, accepted risk (minor): no access control (BR-12) |

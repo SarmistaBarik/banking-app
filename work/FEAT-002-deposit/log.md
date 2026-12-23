@@ -32,3 +32,8 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T06:17:32.137Z · implementation → g3 · agents_done (agent) · software-engineer
 - 2026-12-23T06:18:15.138Z · g3 → g4 · gate_pass (gate) · G3 passed
 - 2026-12-23T06:19:14.513Z · g4 → pr_open · gate_pass (gate) · G4 passed
+- 2026-12-23T06:19:23.318Z · pr_open → review · pr_updated (orchestrator) · https://github.com/SarmistaBarik/banking-app/pull/11 at 5484236
+- 2026-12-23T06:21:46.131Z · review: security-reviewer returned APPROVE · S-13, S-14 resolved; 0 blocker, 0 major, 3 minor open (S-15, S-16, S-17 new: no boundary test at exactly 8,192 bytes with the new settings)
+- 2026-12-23T06:21:57.548Z · review: principal-engineer returned APPROVE · R-1, S-13, S-14 resolved; 0 blocker, 0 major, 3 minor (R-2, R-3 open; R-4 new: QA report and PR text predate the fix); posted on PR 11
+- 2026-12-23T06:21:57.549Z · review → g5 · agents_done (agent) · principal-engineer + security-reviewer
+- 2026-12-23T06:21:59.270Z · g5 → g6_human · gate_pass (gate) · G5 passed
