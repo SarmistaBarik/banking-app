@@ -12,3 +12,5 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T05:27:47.047Z · design: principal-engineer returned DONE · POST /accounts/{id}/deposits with Idempotency-Key header; ADR-0013 Proposed; no new deps; 3 notes for the human at G2
 - 2026-12-23T05:27:47.048Z · design → g2_check · agents_done (agent) · principal-engineer
 - 2026-12-23T05:28:08.927Z · g2_check → g2_pr · gate_pass (gate) · G2 passed
+- 2026-12-23T05:28:35.284Z · g2_pr → g2_human · pr_opened (orchestrator) · https://github.com/SarmistaBarik/banking-app/pull/10 at 3fef456
+- 2026-12-23T05:32:46.069Z · g2_human → implementation · approved (human) · G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged

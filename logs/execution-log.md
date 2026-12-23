@@ -91,3 +91,5 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-23 | FEAT-002 | **Human** | approved: g1_human → design | G1: PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged |
 | 2026-12-23 | FEAT-002 | Agent | agents_done: design → g2_check | principal-engineer |
 | 2026-12-23 | FEAT-002 | Gate | gate_pass: g2_check → g2_pr | G2 passed |
+| 2026-12-23 | FEAT-002 | Orchestrator | pr_opened: g2_pr → g2_human | https://github.com/SarmistaBarik/banking-app/pull/10 at 3fef456 |
+| 2026-12-23 | FEAT-002 | **Human** | approved: g2_human → implementation | G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged |

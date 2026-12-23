@@ -4,7 +4,7 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "g2_pr",
+  "stage": "implementation",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:28:08.928Z",
-  "stage_entered": "2026-12-23T05:28:08.926Z",
+  "updated": "2026-12-23T05:32:46.070Z",
+  "stage_entered": "2026-12-23T05:32:46.068Z",
   "runs": [
     {
       "stage": "requirements",
@@ -68,7 +68,7 @@
     },
     "G2": {
       "kind": "human",
-      "result": "pending",
+      "result": "pass",
       "checks": [
         {
           "at": "2026-12-23T05:28:08.924Z",
@@ -77,7 +77,16 @@
           "output": "G2 design pre-check (work/FEAT-002-deposit/design.md)\n  [PASS] all required sections present\n  [PASS] every required section has content\n  [PASS] no template placeholders left\n  [PASS] no TBD/TODO markers\n  [PASS] 9 task(s) in the breakdown\n  [PASS] new dependencies stated\n  [PASS] new ADRs stated\n  [PASS] design names this feature's story (FEAT-002-deposit)\nGATE G2: PASS"
         }
       ],
-      "approval": null
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-23T05:32:46.068Z",
+        "by": "human",
+        "evidence": "PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged",
+        "artifacts": {
+          "work/FEAT-002-deposit/design.md": "9136e256becd52d5dc3da4660314eded1456a4c10f0ce2ddedfa2f97ef24524d",
+          "docs/adr/0013-idempotency-key-for-deposits.md": "b53f932fa3b403efc0f448b0c5f8c714d9eb1d4e85e7cb8366d11dcdd106273e"
+        }
+      }
     },
     "G3": {
       "kind": "auto",
@@ -116,6 +125,13 @@
       "number": 9,
       "head": "aaa6881f2bf15cbd997539c81cfd3f9be3f3abcf",
       "merge_commit": "2f2a1df1b3501d37d143c4e3dfa9c2bbe0ae0d71"
+    },
+    {
+      "gate": "G2",
+      "url": "https://github.com/SarmistaBarik/banking-app/pull/10",
+      "number": 10,
+      "head": "3fef456ef6430c6e4c9fe573031cdcbc84fa56ca",
+      "merge_commit": "bdda78d0182daf9579b876a9a8609d123e500bdf"
     }
   ],
   "issues": [
@@ -179,6 +195,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G2 passed"
+    },
+    {
+      "at": "2026-12-23T05:28:35.283Z",
+      "from": "g2_pr",
+      "to": "g2_human",
+      "event": "pr_opened",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/10 at 3fef456"
+    },
+    {
+      "at": "2026-12-23T05:32:46.068Z",
+      "from": "g2_human",
+      "to": "implementation",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G2: PR https://github.com/SarmistaBarik/banking-app/pull/10 merged as bdda78d (verified in origin/master) · Merged"
     }
   ]
 }
