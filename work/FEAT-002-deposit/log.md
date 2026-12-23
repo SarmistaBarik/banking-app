@@ -23,3 +23,11 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T06:08:54.488Z · acceptance: qa-engineer returned PASS · 1 guard block(s) · 34/34 ACs pass, 307 tests, line 98.9%; observation: trailing content after the JSON body is accepted (not decided by story/design); probe file ProbeTempTest.java deleted by the orchestrator at QA's request
 - 2026-12-23T06:08:54.489Z · acceptance → g4 · agents_done (agent) · qa-engineer
 - 2026-12-23T06:09:55.800Z · g4 → pr_open · gate_pass (gate) · G4 passed
+- 2026-12-23T06:10:29.761Z · pr_open → review · pr_opened (orchestrator) · https://github.com/SarmistaBarik/banking-app/pull/11 at 35d1e8e
+- 2026-12-23T06:12:13.868Z · review: security-reviewer returned CHANGES REQUESTED · 0 blocker, 1 major (S-13: content after the JSON body ignored, deposit credited), 3 minor (S-14 duplicate property, S-15 shared key space, S-16 no access control)
+- 2026-12-23T06:12:26.326Z · review: principal-engineer returned APPROVE · 0 blocker, 0 major, 3 minor (R-1 = S-13/S-14, recommends fixing with two Jackson properties; R-2 edge test overlap; R-3 stale status line); posted on PR 11
+- 2026-12-23T06:12:26.327Z · review → g5 · agents_done (agent) · principal-engineer + security-reviewer
+- 2026-12-23T06:12:33.389Z · g5 → implementation · gate_fail (gate) · G5 fix loop 1/3: see work/FEAT-002-deposit/gates/G5-1.txt
+- 2026-12-23T06:17:32.136Z · implementation: software-engineer returned DONE · 1 guard block(s) · S-13, S-14, R-1 fixed: trailing content and duplicate properties give 400; 314 tests green
+- 2026-12-23T06:17:32.137Z · implementation → g3 · agents_done (agent) · software-engineer
+- 2026-12-23T06:18:15.138Z · g3 → g4 · gate_pass (gate) · G3 passed

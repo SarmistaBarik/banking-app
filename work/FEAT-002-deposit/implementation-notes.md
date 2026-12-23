@@ -16,6 +16,16 @@ No design issue is open.
 Both framework assumptions of tasks 6 and 7 hold otherwise: body faults arrive as `HandlerMethodValidationException` with field errors,
 and 8,192 bytes are accepted while 16,500 and 20,000 bytes are refused.
 
+## G5 fix loop 1
+
+FINDINGS RESOLVED: S-13, S-14, R-1.
+
+`application.properties` now sets `spring.jackson.deserialization.fail-on-trailing-tokens=true` and
+`spring.jackson.parser.strict-duplicate-detection=true`. Text or a second object after the body, or a property sent
+twice, gives the generic `400` and nothing is deposited; trailing whitespace is still accepted. The size-limit
+customizer is unchanged and also applies to what follows the object. The settings are application-wide, so later
+request bodies follow the same rule. Tests: `DepositControllerWebTest`.
+
 ## Note for QA
 
 On Kubernetes, `UnknownHealthPathFilter` already answers `404` for the probe paths, so an HTTP test cannot show whether the probe groups are off.

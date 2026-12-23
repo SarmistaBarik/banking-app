@@ -1,0 +1,9 @@
+$ bash scripts/gates/g5-review.sh work/FEAT-002-deposit
+G5 review gate (work/FEAT-002-deposit)
+  [PASS] review: verdict APPROVE
+  [PASS] review: no blocker/major findings
+  [FAIL] security: verdict CHANGES REQUESTED
+  [FAIL] security: blocking findings: S-13(major) 
+GATE G5: FAIL (2 check(s) failed)
+
+exit 1

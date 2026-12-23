@@ -1,5 +1,7 @@
 package com.banking.app.api;
 
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,9 +14,12 @@ import com.banking.app.application.DepositService;
 import com.banking.app.domain.AcceptedDeposit;
 import com.banking.app.domain.Deposit;
 import com.banking.app.domain.Money;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -161,6 +166,34 @@ class DepositControllerWebTest {
   @ValueSource(strings = {"{\"amount\":", "", "null", "[]"})
   void shouldGiveGenericDetail_whenBodyUnreadable(String body) throws Exception {
     expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.GENERIC_DETAIL);
+  }
+
+  static Stream<Arguments> bodiesThatAreNotOneCleanDocument() {
+    return Stream.of(
+        arguments(named("object followed by text", VALID + " garbage")),
+        arguments(named("two objects", VALID + "{\"amount\":\"500.00\",\"currency\":\"EUR\"}")),
+        arguments(named("small object with a 20 KB tail", VALID + "x".repeat(20_000))),
+        arguments(named("small object with 20 KB of whitespace", VALID + " ".repeat(20_000))),
+        arguments(
+            named(
+                "duplicate amount",
+                "{\"amount\":\"10.00\",\"amount\":\"1000.00\",\"currency\":\"EUR\"}")),
+        arguments(
+            named(
+                "duplicate currency",
+                "{\"amount\":\"10.00\",\"currency\":\"USD\",\"currency\":\"EUR\"}")));
+  }
+
+  @ParameterizedTest(name = "FEAT-002 AC-19: {0}")
+  @MethodSource("bodiesThatAreNotOneCleanDocument")
+  void shouldGiveGenericDetail_whenBodyIsNotOneCleanDocument(String body) throws Exception {
+    expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.GENERIC_DETAIL);
+  }
+
+  @Test
+  void shouldAccept_whenOnlyWhitespaceFollowsTheObject() throws Exception {
+    echoBalance();
+    deposit("ACC-1", "KEY-A", VALID + " \r\n\t ").andExpect(status().isOk());
   }
 
   @Test

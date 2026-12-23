@@ -1,0 +1,2478 @@
+# FEAT-002 changes for review: master (merge-base bdda78d) → working tree at 35d1e8e, uncommitted and untracked files included (written by state.sh)
+diff --git a/docs/adr/0013-idempotency-key-for-deposits.md b/docs/adr/0013-idempotency-key-for-deposits.md
+index d20fa65..b620de7 100644
+--- a/docs/adr/0013-idempotency-key-for-deposits.md
++++ b/docs/adr/0013-idempotency-key-for-deposits.md
+@@ -1,6 +1,6 @@
+ # ADR-0013: Idempotency-Key header and once-only recording of deposits
+ 
+-- **Status:** Proposed
++- **Status:** Accepted (2026-12-23, approved by the human at G2 of FEAT-002)
+ - **Date:** 2026-12-23
+ - **Deciders:** Human (project owner), drafted by the Principal Engineer agent (FEAT-002 design)
+ 
+diff --git a/docs/adr/README.md b/docs/adr/README.md
+index 4343a8a..ae3b7db 100644
+--- a/docs/adr/README.md
++++ b/docs/adr/README.md
+@@ -21,4 +21,4 @@ Owner: the **Principal Engineer** agent drafts; the **human** approves (gate G2)
+ | [0010](0010-branching-and-merge-strategy-with-remote.md) | Branching and merge strategy with a remote | Accepted |
+ | [0011](0011-money-value-object-and-json-amounts.md) | Money value object and string amounts in the API | Accepted |
+ | [0012](0012-stage-prs-and-github-mcp.md) | One PR per stage, merge as approval, GitHub MCP | Accepted (amends 0009, 0010) |
+-| [0013](0013-idempotency-key-for-deposits.md) | Idempotency-Key header and once-only recording of deposits | Proposed |
+\ No newline at end of file
++| [0013](0013-idempotency-key-for-deposits.md) | Idempotency-Key header and once-only recording of deposits | Accepted |
+\ No newline at end of file
+diff --git a/src/main/java/com/banking/app/api/ApiExceptionHandler.java b/src/main/java/com/banking/app/api/ApiExceptionHandler.java
+index c9d5ed3..d5678b8 100644
+--- a/src/main/java/com/banking/app/api/ApiExceptionHandler.java
++++ b/src/main/java/com/banking/app/api/ApiExceptionHandler.java
+@@ -1,7 +1,15 @@
+ package com.banking.app.api;
+ 
+ import com.banking.app.domain.AccountNotFoundException;
++import com.banking.app.domain.DepositKeyConflictException;
+ import com.banking.app.domain.InvalidAccountIdException;
++import com.banking.app.domain.InvalidAmountException;
++import com.banking.app.domain.InvalidDepositKeyException;
++import jakarta.servlet.http.HttpServletResponse;
++import java.util.Map;
++import java.util.Set;
++import java.util.stream.Collectors;
++import java.util.stream.Stream;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ import org.springframework.http.HttpHeaders;
+@@ -9,6 +17,9 @@ import org.springframework.http.HttpStatus;
+ import org.springframework.http.HttpStatusCode;
+ import org.springframework.http.ProblemDetail;
+ import org.springframework.http.ResponseEntity;
++import org.springframework.validation.FieldError;
++import org.springframework.validation.method.ParameterErrors;
++import org.springframework.validation.method.ParameterValidationResult;
+ import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.RestControllerAdvice;
+ import org.springframework.web.context.request.WebRequest;
+@@ -27,6 +38,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+   static final String METHOD_DETAIL = "The requested action is not supported for this resource.";
+   static final String GENERIC_DETAIL = "The request could not be processed.";
+   static final String UNEXPECTED_DETAIL = "An unexpected error occurred.";
++  static final String INVALID_AMOUNT_DETAIL =
++      "The amount is invalid. It must be a plain number greater than zero with at most 2 decimal"
++          + " places.";
++  static final String INVALID_CURRENCY_DETAIL = "The currency is invalid. It must be EUR.";
++  static final String INVALID_KEY_DETAIL =
++      "The Idempotency-Key header is invalid. It must be 1 to 64 letters, digits or hyphens.";
++  static final String KEY_CONFLICT_DETAIL =
++      "The idempotency key was already used for a different deposit.";
++
++  /** Validation detail by parameter or body field name. */
++  private static final Map<String, String> VALIDATION_DETAILS =
++      Map.of(
++          "id", INVALID_ID_DETAIL,
++          "idempotencyKey", INVALID_KEY_DETAIL,
++          "amount", INVALID_AMOUNT_DETAIL,
++          "currency", INVALID_CURRENCY_DETAIL);
+ 
+   private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
+ 
+@@ -40,9 +67,25 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+     return problem(HttpStatus.BAD_REQUEST, INVALID_ID_DETAIL);
+   }
+ 
++  @ExceptionHandler(InvalidAmountException.class)
++  ResponseEntity<ProblemDetail> handleInvalidAmount(InvalidAmountException ex) {
++    return problem(HttpStatus.BAD_REQUEST, INVALID_AMOUNT_DETAIL);
++  }
++
++  @ExceptionHandler(InvalidDepositKeyException.class)
++  ResponseEntity<ProblemDetail> handleInvalidDepositKey(InvalidDepositKeyException ex) {
++    return problem(HttpStatus.BAD_REQUEST, INVALID_KEY_DETAIL);
++  }
++
++  @ExceptionHandler(DepositKeyConflictException.class)
++  ResponseEntity<ProblemDetail> handleDepositKeyConflict(DepositKeyConflictException ex) {
++    return problem(HttpStatus.UNPROCESSABLE_ENTITY, KEY_CONFLICT_DETAIL);
++  }
++
+   @ExceptionHandler(Exception.class)
+-  ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
+-    if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
++  ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletResponse response) {
++    // Only a committed response can be left alone: otherwise the client would get an empty 200.
++    if (response.isCommitted() && DisconnectedClientHelper.isClientDisconnectedException(ex)) {
+       LOG.debug("Client disconnected while the response was written");
+       return null;
+     }
+@@ -56,15 +99,26 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+       HttpHeaders headers,
+       HttpStatusCode status,
+       WebRequest request) {
+-    boolean onlyId =
++    Set<String> details =
+         ex.getParameterValidationResults().stream()
+-            .allMatch(r -> "id".equals(r.getMethodParameter().getParameterName()));
++            .flatMap(ApiExceptionHandler::failedNames)
++            .map(name -> VALIDATION_DETAILS.getOrDefault(name, GENERIC_DETAIL))
++            .collect(Collectors.toSet());
+     ProblemDetail body =
+         ProblemDetail.forStatusAndDetail(
+-            HttpStatus.BAD_REQUEST, onlyId ? INVALID_ID_DETAIL : GENERIC_DETAIL);
++            HttpStatus.BAD_REQUEST,
++            details.size() == 1 ? details.iterator().next() : GENERIC_DETAIL);
+     return ResponseEntity.status(HttpStatus.BAD_REQUEST).headers(headers).body(body);
+   }
+ 
++  /** The body field names for a validated request body, otherwise the parameter name. */
++  private static Stream<String> failedNames(ParameterValidationResult result) {
++    if (result instanceof ParameterErrors errors) {
++      return errors.getFieldErrors().stream().map(FieldError::getField);
++    }
++    return Stream.of(String.valueOf(result.getMethodParameter().getParameterName()));
++  }
++
+   @Override
+   protected ResponseEntity<Object> handleExceptionInternal(
+       Exception ex,
+@@ -74,7 +128,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+       WebRequest request) {
+     ResponseEntity<Object> response =
+         super.handleExceptionInternal(ex, body, headers, statusCode, request);
+-    if (response.getBody() instanceof ProblemDetail problem) {
++    // The superclass returns null when the response is already committed.
++    if (response != null && response.getBody() instanceof ProblemDetail problem) {
+       problem.setDetail(fixedDetail(statusCode));
+       problem.setProperties(null);
+     }
+diff --git a/src/main/java/com/banking/app/api/DepositController.java b/src/main/java/com/banking/app/api/DepositController.java
+new file mode 100644
+index 0000000..9fa000b
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/DepositController.java
+@@ -0,0 +1,46 @@
++package com.banking.app.api;
++
++import com.banking.app.application.DepositService;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.Money;
++import jakarta.validation.Valid;
++import jakarta.validation.constraints.NotNull;
++import jakarta.validation.constraints.Pattern;
++import org.springframework.http.CacheControl;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.PostMapping;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++import org.springframework.web.bind.annotation.RequestMapping;
++import org.springframework.web.bind.annotation.RestController;
++
++/** Deposits into an account. Deliberately not @Validated, like {@link AccountController}. */
++@RestController
++@RequestMapping("/accounts")
++public class DepositController {
++
++  private final DepositService service;
++
++  public DepositController(DepositService service) {
++    this.service = service;
++  }
++
++  @PostMapping("/{id}/deposits")
++  public ResponseEntity<DepositResponse> deposit(
++      @PathVariable @Pattern(regexp = AccountId.FORMAT) String id,
++      // Not required by Spring, so that a missing key gets the same answer as a malformed one.
++      @RequestHeader(name = "Idempotency-Key", required = false)
++          @NotNull
++          @Pattern(regexp = DepositKey.FORMAT)
++          String idempotencyKey,
++      @Valid @RequestBody DepositRequest request) {
++    Deposit deposit =
++        new Deposit(new DepositKey(idempotencyKey), new AccountId(id), Money.of(request.amount()));
++    return ResponseEntity.ok()
++        .cacheControl(CacheControl.noStore())
++        .body(DepositResponse.from(service.deposit(deposit)));
++  }
++}
+diff --git a/src/main/java/com/banking/app/api/DepositRequest.java b/src/main/java/com/banking/app/api/DepositRequest.java
+new file mode 100644
+index 0000000..3e690ba
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/DepositRequest.java
+@@ -0,0 +1,13 @@
++package com.banking.app.api;
++
++import com.banking.app.domain.Money;
++import jakarta.validation.constraints.NotNull;
++import jakarta.validation.constraints.Pattern;
++
++/**
++ * Request body of a deposit. The amount is text so it is never read through a {@code double}
++ * (ADR-0011); Jackson passes a JSON number on as its literal text.
++ */
++public record DepositRequest(
++    @NotNull @Pattern(regexp = "^[0-9]+(\\.[0-9]{1,2})?$") String amount,
++    @NotNull @Pattern(regexp = Money.CURRENCY) String currency) {}
+diff --git a/src/main/java/com/banking/app/api/DepositResponse.java b/src/main/java/com/banking/app/api/DepositResponse.java
+new file mode 100644
+index 0000000..2bfff53
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/DepositResponse.java
+@@ -0,0 +1,14 @@
++package com.banking.app.api;
++
++import com.banking.app.domain.AcceptedDeposit;
++
++/** Confirmation of a deposit (BR-18). The balance is a 2-decimal string (ADR-0011). */
++public record DepositResponse(String accountId, String balance, String currency) {
++
++  static DepositResponse from(AcceptedDeposit accepted) {
++    return new DepositResponse(
++        accepted.deposit().accountId().value(),
++        accepted.newBalance().amount().toPlainString(),
++        accepted.newBalance().currency());
++  }
++}
+diff --git a/src/main/java/com/banking/app/api/RequestLimitsConfiguration.java b/src/main/java/com/banking/app/api/RequestLimitsConfiguration.java
+new file mode 100644
+index 0000000..13aa252
+--- /dev/null
++++ b/src/main/java/com/banking/app/api/RequestLimitsConfiguration.java
+@@ -0,0 +1,27 @@
++package com.banking.app.api;
++
++import com.fasterxml.jackson.core.StreamReadConstraints;
++import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++
++/** Technical limit on request bodies, which also bounds the size of an amount (BR-15). */
++@Configuration(proxyBeanMethods = false)
++public class RequestLimitsConfiguration {
++
++  // Jackson checks this each time it refills its buffer, so it is not exact to the byte.
++  static final long MAX_DOCUMENT_BYTES = 8192;
++
++  @Bean
++  Jackson2ObjectMapperBuilderCustomizer requestSizeLimit() {
++    return builder ->
++        builder.postConfigurer(
++            mapper ->
++                mapper
++                    .getFactory()
++                    .setStreamReadConstraints(
++                        StreamReadConstraints.builder()
++                            .maxDocumentLength(MAX_DOCUMENT_BYTES)
++                            .build()));
++  }
++}
+diff --git a/src/main/java/com/banking/app/application/DepositService.java b/src/main/java/com/banking/app/application/DepositService.java
+new file mode 100644
+index 0000000..29161ff
+--- /dev/null
++++ b/src/main/java/com/banking/app/application/DepositService.java
+@@ -0,0 +1,39 @@
++package com.banking.app.application;
++
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountNotFoundException;
++import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKeyConflictException;
++import com.banking.app.domain.DepositRepository;
++import org.springframework.stereotype.Service;
++
++/** Deposit use case: adds money once per key (BR-19 to BR-23). */
++@Service
++public class DepositService {
++
++  private final AccountRepository accounts;
++  private final DepositRepository deposits;
++
++  public DepositService(AccountRepository accounts, DepositRepository deposits) {
++    this.accounts = accounts;
++    this.deposits = deposits;
++  }
++
++  public AcceptedDeposit deposit(Deposit deposit) {
++    AcceptedDeposit accepted = deposits.recordOnce(deposit.key(), () -> apply(deposit));
++    if (!accepted.deposit().equals(deposit)) {
++      throw new DepositKeyConflictException();
++    }
++    return accepted;
++  }
++
++  private AcceptedDeposit apply(Deposit deposit) {
++    Account updated =
++        accounts
++            .update(deposit.accountId(), account -> account.deposit(deposit.amount()))
++            .orElseThrow(() -> new AccountNotFoundException(deposit.accountId()));
++    return new AcceptedDeposit(deposit, updated.balance());
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/AcceptedDeposit.java b/src/main/java/com/banking/app/domain/AcceptedDeposit.java
+new file mode 100644
+index 0000000..041c57c
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/AcceptedDeposit.java
+@@ -0,0 +1,12 @@
++package com.banking.app.domain;
++
++import java.util.Objects;
++
++/** A deposit that was applied, with the balance right after it. A repeat receives this again. */
++public record AcceptedDeposit(Deposit deposit, Money newBalance) {
++
++  public AcceptedDeposit {
++    Objects.requireNonNull(deposit, "deposit");
++    Objects.requireNonNull(newBalance, "newBalance");
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/Account.java b/src/main/java/com/banking/app/domain/Account.java
+index 691d896..b21ddc5 100644
+--- a/src/main/java/com/banking/app/domain/Account.java
++++ b/src/main/java/com/banking/app/domain/Account.java
+@@ -18,4 +18,9 @@ public record Account(AccountId id, Money balance) {
+   public Account withBalance(Money newBalance) {
+     return new Account(id, newBalance);
+   }
++
++  /** A copy of this account with the amount added (BR-7). */
++  public Account deposit(Money amount) {
++    return withBalance(balance.plus(amount));
++  }
+ }
+diff --git a/src/main/java/com/banking/app/domain/Deposit.java b/src/main/java/com/banking/app/domain/Deposit.java
+new file mode 100644
+index 0000000..d19022e
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/Deposit.java
+@@ -0,0 +1,19 @@
++package com.banking.app.domain;
++
++import java.util.Objects;
++
++/**
++ * A request to add a positive amount to one account. Equality is the "same deposit" test (BR-22):
++ * {@link Money} always has scale 2, so 10 and 10.00 are equal.
++ */
++public record Deposit(DepositKey key, AccountId accountId, Money amount) {
++
++  public Deposit {
++    Objects.requireNonNull(key, "key");
++    Objects.requireNonNull(accountId, "accountId");
++    Objects.requireNonNull(amount, "amount");
++    if (amount.amount().signum() == 0) {
++      throw new InvalidAmountException();
++    }
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/DepositKey.java b/src/main/java/com/banking/app/domain/DepositKey.java
+new file mode 100644
+index 0000000..ea34131
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/DepositKey.java
+@@ -0,0 +1,17 @@
++package com.banking.app.domain;
++
++import java.util.regex.Pattern;
++
++/** Caller-chosen key of one deposit: 1 to 64 ASCII letters, digits or hyphens, case-sensitive. */
++public record DepositKey(String value) {
++
++  public static final String FORMAT = "^[A-Za-z0-9-]{1,64}$";
++
++  private static final Pattern PATTERN = Pattern.compile(FORMAT);
++
++  public DepositKey {
++    if (value == null || !PATTERN.matcher(value).matches()) {
++      throw new InvalidDepositKeyException();
++    }
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/DepositKeyConflictException.java b/src/main/java/com/banking/app/domain/DepositKeyConflictException.java
+new file mode 100644
+index 0000000..82ebbbc
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/DepositKeyConflictException.java
+@@ -0,0 +1,9 @@
++package com.banking.app.domain;
++
++/** Thrown when a used key comes back for a different deposit (BR-22). Never carries input. */
++public class DepositKeyConflictException extends RuntimeException {
++
++  public DepositKeyConflictException() {
++    super("The deposit key was already used.");
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/DepositRepository.java b/src/main/java/com/banking/app/domain/DepositRepository.java
+new file mode 100644
+index 0000000..b28f9ec
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/DepositRepository.java
+@@ -0,0 +1,23 @@
++package com.banking.app.domain;
++
++import java.util.function.Supplier;
++
++/** Port for recording each deposit at most once per key (ADR-0013). */
++public interface DepositRepository {
++
++  /**
++   * Runs a deposit at most once per key.
++   *
++   * <ol>
++   *   <li>Atomic per key: for one key, {@code operation} never runs twice at the same time, and
++   *       never again once a result is recorded.
++   *   <li>If the key is recorded, returns that result without calling {@code operation}.
++   *   <li>Otherwise runs {@code operation}, records its result and returns it.
++   *   <li>If {@code operation} throws, nothing is recorded and the exception propagates.
++   *   <li>{@code operation} must be short, return non-null (otherwise {@link IllegalStateException}
++   *       is thrown), and never call {@code DepositRepository}. It may call {@link
++   *       AccountRepository#update} (lock order: key, then account).
++   * </ol>
++   */
++  AcceptedDeposit recordOnce(DepositKey key, Supplier<AcceptedDeposit> operation);
++}
+diff --git a/src/main/java/com/banking/app/domain/InvalidDepositKeyException.java b/src/main/java/com/banking/app/domain/InvalidDepositKeyException.java
+new file mode 100644
+index 0000000..0c0de15
+--- /dev/null
++++ b/src/main/java/com/banking/app/domain/InvalidDepositKeyException.java
+@@ -0,0 +1,9 @@
++package com.banking.app.domain;
++
++/** Thrown when a deposit key is missing or malformed. Never carries the value. */
++public class InvalidDepositKeyException extends RuntimeException {
++
++  public InvalidDepositKeyException() {
++    super("The deposit key is invalid.");
++  }
++}
+diff --git a/src/main/java/com/banking/app/domain/Money.java b/src/main/java/com/banking/app/domain/Money.java
+index 7d2cfd0..f73e400 100644
+--- a/src/main/java/com/banking/app/domain/Money.java
++++ b/src/main/java/com/banking/app/domain/Money.java
+@@ -9,7 +9,8 @@ public record Money(BigDecimal amount) {
+   public static final String CURRENCY = "EUR";
+ 
+   public Money {
+-    if (amount == null || amount.signum() < 0 || amount.scale() > 2) {
++    // A negative scale (1E+999999999) is refused before setScale would expand it to a huge number.
++    if (amount == null || amount.signum() < 0 || amount.scale() < 0 || amount.scale() > 2) {
+       throw new InvalidAmountException();
+     }
+     amount = amount.setScale(2, RoundingMode.UNNECESSARY);
+diff --git a/src/main/java/com/banking/app/infrastructure/InMemoryDepositRepository.java b/src/main/java/com/banking/app/infrastructure/InMemoryDepositRepository.java
+new file mode 100644
+index 0000000..380b3cc
+--- /dev/null
++++ b/src/main/java/com/banking/app/infrastructure/InMemoryDepositRepository.java
+@@ -0,0 +1,30 @@
++package com.banking.app.infrastructure;
++
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.DepositRepository;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.ConcurrentMap;
++import java.util.function.Supplier;
++import org.springframework.stereotype.Repository;
++
++/** In-memory, thread-safe key store (ADR-0005, ADR-0013). Keys are never evicted (BR-23). */
++@Repository
++public class InMemoryDepositRepository implements DepositRepository {
++
++  // Keyed by String because it is Comparable, which keeps lookups fast for colliding hashes.
++  private final ConcurrentMap<String, AcceptedDeposit> deposits = new ConcurrentHashMap<>();
++
++  @Override
++  public AcceptedDeposit recordOnce(DepositKey key, Supplier<AcceptedDeposit> operation) {
++    return deposits.computeIfAbsent(
++        key.value(),
++        value -> {
++          AcceptedDeposit result = operation.get();
++          if (result == null) {
++            throw new IllegalStateException("The operation must return a result");
++          }
++          return result;
++        });
++  }
++}
+diff --git a/src/main/resources/application.properties b/src/main/resources/application.properties
+index 87a166b..92e838d 100644
+--- a/src/main/resources/application.properties
++++ b/src/main/resources/application.properties
+@@ -6,6 +6,8 @@ management.endpoints.web.exposure.include=health
+ management.endpoints.web.discovery.enabled=false
+ management.endpoint.health.show-details=never
+ management.endpoint.health.show-components=never
++# No probe groups, also on Kubernetes: UnknownHealthPathFilter assumes none. Probe /actuator/health.
++management.endpoint.health.probes.enabled=false
+ # Container-level error page fallback (BR-5): never include internals
+ server.error.include-stacktrace=never
+ server.error.include-message=never
+diff --git a/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
+index 71265ee..bcef8ab 100644
+--- a/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/AccountLookupAcceptanceTest.java
+@@ -99,7 +99,8 @@ class AccountLookupAcceptanceTest {
+     for (String bad :
+         new String[] {"AC_1", "AC.1", "AC%201", "AC%C3%A91", "AC*1", "AC%5F1", "AC%2F1"}) {
+       MvcResult result = mvc.perform(get(URI.create("/accounts/" + bad))).andReturn();
+-      // AC%2F1 is an encoded slash: Tomcat/Spring treat it as a path-level rejection (observed)
++      // MockMvc: Spring decodes AC%2F1 to AC/1, which fails @Pattern. Over real HTTP, Tomcat
++      // rejects an encoded slash itself, also with 400.
+       assertThat(result.getResponse().getStatus()).as(bad).isEqualTo(400);
+       assertThat(result.getResponse().getContentAsString())
+           .as(bad)
+diff --git a/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
+index 5cc72c6..49781e5 100644
+--- a/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/ApplicationStartupAcceptanceTest.java
+@@ -2,12 +2,16 @@ package com.banking.app.acceptance;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
+ 
++import java.net.URI;
+ import org.junit.jupiter.api.DisplayName;
+ import org.junit.jupiter.api.Test;
++import org.skyscreamer.jsonassert.JSONAssert;
+ import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+ import org.springframework.boot.test.context.SpringBootTest;
+ import org.springframework.boot.test.web.client.TestRestTemplate;
++import org.springframework.http.HttpEntity;
++import org.springframework.http.HttpMethod;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
+ 
+@@ -29,8 +33,7 @@ class ApplicationStartupAcceptanceTest {
+   void ac2_healthIsUpWithoutDetails() throws Exception {
+     ResponseEntity<String> response = rest.getForEntity("/actuator/health", String.class);
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+-    org.skyscreamer.jsonassert.JSONAssert.assertEquals(
+-        "{\"status\":\"UP\"}", response.getBody(), true);
++    JSONAssert.assertEquals("{\"status\":\"UP\"}", response.getBody(), true);
+   }
+ 
+   @Test
+@@ -50,16 +53,15 @@ class ApplicationStartupAcceptanceTest {
+         }) {
+       ResponseEntity<String> response = rest.getForEntity(path, String.class);
+       String body = String.valueOf(response.getBody());
++      assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.NOT_FOUND);
++      assertThat(String.valueOf(response.getHeaders().getContentType()))
++          .as(path)
++          .startsWith("application/problem+json");
+       if (path.startsWith("/actuator/health/")) {
+-        // health sub-paths must not disclose component details either, and are plain 404 problems
+-        assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.NOT_FOUND);
+-        assertThat(String.valueOf(response.getHeaders().getContentType()))
+-            .as(path)
+-            .startsWith("application/problem+json");
++        // health sub-paths must not disclose component details either
+         assertThat(body).doesNotContain("components", "details", "diskSpace", "ping");
+         continue;
+       }
+-      assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.NOT_FOUND);
+       assertThat(body)
+           .as(path)
+           .doesNotContain(
+@@ -79,15 +81,11 @@ class ApplicationStartupAcceptanceTest {
+   @DisplayName("AC-12: edge - real HTTP 405 carries Allow header and generic problem body")
+   void ac12_edge_realHttp405() {
+     ResponseEntity<String> response =
+-        rest.exchange(
+-            "/accounts/ACC-1",
+-            org.springframework.http.HttpMethod.DELETE,
+-            org.springframework.http.HttpEntity.EMPTY,
+-            String.class);
++        rest.exchange("/accounts/ACC-1", HttpMethod.DELETE, HttpEntity.EMPTY, String.class);
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+     assertThat(response.getHeaders().getAllow())
+-        .contains(org.springframework.http.HttpMethod.GET)
+-        .doesNotContain(org.springframework.http.HttpMethod.DELETE);
++        .contains(HttpMethod.GET)
++        .doesNotContain(HttpMethod.DELETE);
+     assertThat(response.getBody())
+         .contains("The requested action is not supported for this resource.")
+         .doesNotContain("Method 'DELETE'", "org.springframework");
+@@ -97,7 +95,7 @@ class ApplicationStartupAcceptanceTest {
+   @DisplayName("AC-9: edge - real HTTP percent-encoded invalid id is 400 not 404")
+   void ac9_edge_realHttpInvalidId() {
+     ResponseEntity<String> response =
+-        rest.getForEntity(java.net.URI.create("/accounts/AC%5F1"), String.class);
++        rest.getForEntity(URI.create("/accounts/AC%5F1"), String.class);
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+     assertThat(response.getBody()).contains("The account identifier is invalid");
+   }
+diff --git a/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java
+index 264783f..65a7341 100644
+--- a/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java
++++ b/src/test/java/com/banking/app/acceptance/BalanceAcceptanceTest.java
+@@ -260,8 +260,12 @@ class BalanceAcceptanceTest {
+   @Test
+   @DisplayName("FEAT-001 AC-7: edge - balance of an empty-looking sub-path is not a balance")
+   void ac7_edge_noIdentifier() throws Exception {
+-    MvcResult result = mvc.perform(get("/accounts//balance")).andReturn();
+-    assertThat(result.getResponse().getStatus()).isIn(400, 404);
++    // Observed: the double slash is collapsed, so this looks up an account called "balance".
++    MvcResult result =
++        mvc.perform(get("/accounts//balance"))
++            .andExpect(status().isNotFound())
++            .andExpect(jsonPath("$.detail").value(NOT_FOUND))
++            .andReturn();
+     assertThat(result.getResponse().getContentAsString()).doesNotContain("amount");
+   }
+ }
+diff --git a/src/test/java/com/banking/app/acceptance/DepositAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/DepositAcceptanceTest.java
+new file mode 100644
+index 0000000..7593cf8
+--- /dev/null
++++ b/src/test/java/com/banking/app/acceptance/DepositAcceptanceTest.java
+@@ -0,0 +1,633 @@
++package com.banking.app.acceptance;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Money;
++import java.net.URI;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++import java.util.concurrent.Callable;
++import java.util.concurrent.CyclicBarrier;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.RepeatedTest;
++import org.junit.jupiter.api.Test;
++import org.skyscreamer.jsonassert.JSONAssert;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.http.MediaType;
++import org.springframework.mock.web.MockHttpServletResponse;
++import org.springframework.test.web.servlet.MockMvc;
++import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
++
++@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
++@AutoConfigureMockMvc
++class DepositAcceptanceTest {
++
++  private static final String NOT_FOUND = "The account was not found.";
++  private static final String INVALID_ID =
++      "The account identifier is invalid. It must be 1 to 64 letters, digits or hyphens.";
++  private static final String INVALID_AMOUNT =
++      "The amount is invalid. It must be a plain number greater than zero with at most 2 decimal"
++          + " places.";
++  private static final String INVALID_CURRENCY = "The currency is invalid. It must be EUR.";
++  private static final String INVALID_KEY =
++      "The Idempotency-Key header is invalid. It must be 1 to 64 letters, digits or hyphens.";
++  private static final String CONFLICT =
++      "The idempotency key was already used for a different deposit.";
++  private static final String GENERIC = "The request could not be processed.";
++
++  @Autowired private MockMvc mvc;
++  @Autowired private AccountRepository repository;
++
++  @AfterEach
++  void restoreSampleBalances() {
++    restore("ACC-0", "0.00");
++    restore("ACC-1", "100.00");
++    restore("ACC-2", "250.50");
++  }
++
++  private void restore(String id, String balance) {
++    repository.update(new AccountId(id), a -> a.withBalance(Money.of(balance)));
++  }
++
++  /** Used keys cannot be cleared, so every test takes fresh ones. */
++  private static String newKey() {
++    return "KEY-A-" + UUID.randomUUID();
++  }
++
++  private static String json(String amount) {
++    return "{\"amount\":\"" + amount + "\",\"currency\":\"EUR\"}";
++  }
++
++  private MockHttpServletResponse send(String id, String key, String body) throws Exception {
++    MockHttpServletRequestBuilder request =
++        post(URI.create("/accounts/" + id + "/deposits"))
++            .contentType(MediaType.APPLICATION_JSON)
++            .content(body);
++    if (key != null) {
++      request.header("Idempotency-Key", key);
++    }
++    return mvc.perform(request).andReturn().getResponse();
++  }
++
++  private MockHttpServletResponse deposit(String id, String key, String amount) throws Exception {
++    return send(id, key, json(amount));
++  }
++
++  private static void assertAccepted(MockHttpServletResponse response, String id, String balance)
++      throws Exception {
++    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
++    assertThat(response.getContentType()).startsWith("application/json");
++    JSONAssert.assertEquals(
++        "{\"accountId\":\"" + id + "\",\"balance\":\"" + balance + "\",\"currency\":\"EUR\"}",
++        response.getContentAsString(),
++        true);
++  }
++
++  private static void assertRejected(MockHttpServletResponse response, int status, String detail)
++      throws Exception {
++    String body = response.getContentAsString();
++    assertThat(response.getStatus()).as(body).isEqualTo(status);
++    assertThat(response.getContentType()).startsWith("application/problem+json");
++    assertThat(body)
++        .contains("\"detail\":\"" + detail + "\"")
++        .doesNotContain("com.banking", "Exception", "jackson", "trace", "balance");
++  }
++
++  private void assertBalance(String id, String amount) throws Exception {
++    String body =
++        mvc.perform(get("/accounts/" + id + "/balance"))
++            .andReturn()
++            .getResponse()
++            .getContentAsString();
++    JSONAssert.assertEquals(
++        "{\"accountId\":\"" + id + "\",\"amount\":\"" + amount + "\",\"currency\":\"EUR\"}",
++        body,
++        true);
++  }
++
++  private void assertSampleBalancesUntouched() throws Exception {
++    assertBalance("ACC-0", "0.00");
++    assertBalance("ACC-1", "100.00");
++    assertBalance("ACC-2", "250.50");
++  }
++
++  /** Releases all calls at the same moment and returns their answers in the given order. */
++  private static List<MockHttpServletResponse> atTheSameMoment(
++      List<Callable<MockHttpServletResponse>> calls) throws Exception {
++    ExecutorService pool = Executors.newFixedThreadPool(calls.size());
++    try {
++      CyclicBarrier barrier = new CyclicBarrier(calls.size());
++      List<Future<MockHttpServletResponse>> futures = new ArrayList<>();
++      for (Callable<MockHttpServletResponse> call : calls) {
++        futures.add(
++            pool.submit(
++                () -> {
++                  barrier.await(10, TimeUnit.SECONDS);
++                  return call.call();
++                }));
++      }
++      List<MockHttpServletResponse> responses = new ArrayList<>();
++      for (Future<MockHttpServletResponse> future : futures) {
++        responses.add(future.get(30, TimeUnit.SECONDS));
++      }
++      return responses;
++    } finally {
++      pool.shutdownNow();
++    }
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-1: an accepted deposit increases the balance and is confirmed")
++  void ac1_acceptedAndConfirmed() throws Exception {
++    MockHttpServletResponse response = deposit("ACC-1", newKey(), "50.25");
++
++    assertAccepted(response, "ACC-1", "150.25");
++    assertThat(response.getHeader("Cache-Control")).contains("no-store");
++    assertBalance("ACC-1", "150.25");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-2: a deposit into an empty account")
++  void ac2_emptyAccount() throws Exception {
++    assertAccepted(deposit("ACC-0", newKey(), "20.00"), "ACC-0", "20.00");
++    assertBalance("ACC-0", "20.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-3: the smallest amount 0.01 is accepted")
++  void ac3_smallestAmount() throws Exception {
++    assertAccepted(deposit("ACC-1", newKey(), "0.01"), "ACC-1", "100.01");
++    assertBalance("ACC-1", "100.01");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-4: a very large deposit is accepted and exact")
++  void ac4_veryLargeDeposit() throws Exception {
++    assertAccepted(deposit("ACC-1", newKey(), "1000000000.00"), "ACC-1", "1000000100.00");
++    assertBalance("ACC-1", "1000000100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-4: edge - a 1,000-digit amount is accepted and exact")
++  void ac4_edge_thousandDigits() throws Exception {
++    String amount = "1" + "0".repeat(996) + "000";
++    String expected = "1" + "0".repeat(996) + "100.00";
++
++    assertAccepted(deposit("ACC-1", newKey(), amount), "ACC-1", expected);
++    assertBalance("ACC-1", expected);
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-5: a deposit affects only the requested account")
++  void ac5_onlyRequestedAccount() throws Exception {
++    assertAccepted(deposit("ACC-1", newKey(), "10.00"), "ACC-1", "110.00");
++
++    assertBalance("ACC-2", "250.50");
++    assertBalance("ACC-0", "0.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-6: equal deposits with different keys both count")
++  void ac6_differentKeysBothCount() throws Exception {
++    assertAccepted(deposit("ACC-1", newKey(), "10.00"), "ACC-1", "110.00");
++    assertAccepted(deposit("ACC-1", newKey(), "10.00"), "ACC-1", "120.00");
++    assertBalance("ACC-1", "120.00");
++  }
++
++  @RepeatedTest(20)
++  @DisplayName("FEAT-002 AC-7: two simultaneous deposits both count")
++  void ac7_simultaneousDeposits() throws Exception {
++    List<MockHttpServletResponse> responses =
++        atTheSameMoment(
++            List.of(
++                () -> deposit("ACC-1", newKey(), "10.00"),
++                () -> deposit("ACC-1", newKey(), "25.00")));
++
++    assertThat(responses).allSatisfy(r -> assertThat(r.getStatus()).isEqualTo(200));
++    assertBalance("ACC-1", "135.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-7: edge - 32 simultaneous deposits of 0.01 lose nothing")
++  void ac7_edge_manySimultaneousDeposits() throws Exception {
++    List<Callable<MockHttpServletResponse>> calls = new ArrayList<>();
++    for (int i = 0; i < 32; i++) {
++      calls.add(() -> deposit("ACC-1", newKey(), "0.01"));
++    }
++
++    assertThat(atTheSameMoment(calls)).allSatisfy(r -> assertThat(r.getStatus()).isEqualTo(200));
++    assertBalance("ACC-1", "100.32");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-8: any client can deposit without credentials")
++  void ac8_noCredentials() throws Exception {
++    assertAccepted(deposit("ACC-2", newKey(), "5.00"), "ACC-2", "255.50");
++    assertBalance("ACC-2", "255.50");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-9: a zero amount is rejected")
++  void ac9_zeroRejected() throws Exception {
++    for (String zero : new String[] {"0.00", "0", "0.0", "000"}) {
++      assertRejected(deposit("ACC-1", newKey(), zero), 400, INVALID_AMOUNT);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-10: a negative amount is rejected")
++  void ac10_negativeRejected() throws Exception {
++    assertRejected(deposit("ACC-1", newKey(), "-10.00"), 400, INVALID_AMOUNT);
++    assertRejected(
++        send("ACC-1", newKey(), "{\"amount\":-10.00,\"currency\":\"EUR\"}"), 400, INVALID_AMOUNT);
++    assertRejected(deposit("ACC-1", newKey(), "-0"), 400, INVALID_AMOUNT);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-11: a non-numeric amount is rejected")
++  void ac11_nonNumericRejected() throws Exception {
++    String[] bad = {
++      "ten",
++      "",
++      " ",
++      " 10",
++      "10 ",
++      "+10",
++      "1E+3",
++      "1e3",
++      "1E+999999999",
++      "10,50",
++      "1,000.00",
++      "10.",
++      ".5",
++      "NaN",
++      "Infinity",
++      "0x10",
++      "\\u0661\\u0660"
++    };
++    for (String amount : bad) {
++      assertRejected(deposit("ACC-1", newKey(), amount), 400, INVALID_AMOUNT);
++    }
++    for (String literal : new String[] {"1e3", "1E+999999999", "true"}) {
++      assertRejected(
++          send("ACC-1", newKey(), "{\"amount\":" + literal + ",\"currency\":\"EUR\"}"),
++          400,
++          INVALID_AMOUNT);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-12: a missing amount is rejected")
++  void ac12_missingAmountRejected() throws Exception {
++    assertRejected(send("ACC-1", newKey(), "{\"currency\":\"EUR\"}"), 400, INVALID_AMOUNT);
++    assertRejected(
++        send("ACC-1", newKey(), "{\"amount\":null,\"currency\":\"EUR\"}"), 400, INVALID_AMOUNT);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-13: more than 2 decimal places is rejected, not rounded")
++  void ac13_threeDecimalsRejected() throws Exception {
++    for (String amount : new String[] {"10.005", "10.500", "0.001", "99.999"}) {
++      assertRejected(deposit("ACC-1", newKey(), amount), 400, INVALID_AMOUNT);
++    }
++    assertRejected(
++        send("ACC-1", newKey(), "{\"amount\":10.005,\"currency\":\"EUR\"}"), 400, INVALID_AMOUNT);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-14: a currency other than EUR is rejected")
++  void ac14_otherCurrencyRejected() throws Exception {
++    for (String currency : new String[] {"USD", "eur", "Eur", "", " EUR", "EURO"}) {
++      assertRejected(
++          send("ACC-1", newKey(), "{\"amount\":\"10.00\",\"currency\":\"" + currency + "\"}"),
++          400,
++          INVALID_CURRENCY);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-15: a missing currency is rejected")
++  void ac15_missingCurrencyRejected() throws Exception {
++    assertRejected(send("ACC-1", newKey(), "{\"amount\":\"10.00\"}"), 400, INVALID_CURRENCY);
++    assertRejected(
++        send("ACC-1", newKey(), "{\"amount\":\"10.00\",\"currency\":null}"), 400, INVALID_CURRENCY);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-16: a deposit to an unknown account is reported as not found")
++  void ac16_unknownAccount() throws Exception {
++    assertRejected(deposit("NOPE", newKey(), "10.00"), 404, NOT_FOUND);
++
++    assertThat(repository.findById(new AccountId("NOPE"))).isEmpty();
++    assertSampleBalancesUntouched();
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-17: an identifier differing only in case is a different account")
++  void ac17_caseSensitiveAccount() throws Exception {
++    assertRejected(deposit("acc-1", newKey(), "10.00"), 404, NOT_FOUND);
++
++    assertThat(repository.findById(new AccountId("acc-1"))).isEmpty();
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-18: an identifier in an invalid format is rejected")
++  void ac18_invalidIdentifier() throws Exception {
++    for (String id : new String[] {"AC_1", "AC.1", "AC%201", "a".repeat(65)}) {
++      assertRejected(deposit(id, newKey(), "10.00"), 400, INVALID_ID);
++    }
++    assertSampleBalancesUntouched();
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-19: a request that cannot be understood is rejected generically")
++  void ac19_garbledRejectedGenerically() throws Exception {
++    String[] bodies = {
++      "{\"amount\":\"10.00\",\"curr",
++      "%%%garbled",
++      "",
++      "null",
++      "[]",
++      "\"10.00\"",
++      "{\"amount\":{},\"currency\":\"EUR\"}",
++      "{\"amount\":[\"1\",\"2\"],\"currency\":\"EUR\"}",
++      "{\"amount\":\"10.00\",\"currency\":\"EUR\",\"note\":\"" + "x".repeat(20_000) + "\"}"
++    };
++    for (String body : bodies) {
++      assertRejected(send("ACC-1", newKey(), body), 400, GENERIC);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-19: edge - wrong content type and wrong method change nothing")
++  void ac19_edge_contentTypeAndMethod() throws Exception {
++    MockHttpServletResponse text =
++        mvc.perform(
++                post("/accounts/ACC-1/deposits")
++                    .header("Idempotency-Key", newKey())
++                    .contentType(MediaType.TEXT_PLAIN)
++                    .content(json("10.00")))
++            .andReturn()
++            .getResponse();
++    assertRejected(text, 415, GENERIC);
++
++    for (MockHttpServletRequestBuilder request :
++        List.of(get("/accounts/ACC-1/deposits"), delete("/accounts/ACC-1/deposits"))) {
++      assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(405);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-21: amounts with fewer than 2 decimal places are accepted")
++  void ac21_fewerDecimals() throws Exception {
++    assertAccepted(deposit("ACC-1", newKey(), "10"), "ACC-1", "110.00");
++    assertAccepted(deposit("ACC-1", newKey(), "10.5"), "ACC-1", "120.50");
++    assertBalance("ACC-1", "120.50");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-21: edge - the same amounts sent as JSON numbers are accepted")
++  void ac21_edge_jsonNumbers() throws Exception {
++    assertAccepted(
++        send("ACC-1", newKey(), "{\"amount\":10,\"currency\":\"EUR\"}"), "ACC-1", "110.00");
++    assertAccepted(
++        send("ACC-1", newKey(), "{\"amount\":10.5,\"currency\":\"EUR\"}"), "ACC-1", "120.50");
++    assertBalance("ACC-1", "120.50");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-22: a deposit without a key is rejected")
++  void ac22_missingKey() throws Exception {
++    assertRejected(deposit("ACC-1", null, "10.00"), 400, INVALID_KEY);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-23: a key in an invalid format is rejected")
++  void ac23_invalidKey() throws Exception {
++    for (String key : new String[] {"", "k".repeat(65), "K_1", "K 1", "K.1", "\"K-1\"", "K,1"}) {
++      assertRejected(deposit("ACC-1", key, "10.00"), 400, INVALID_KEY);
++    }
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-23: edge - a key header sent twice is rejected")
++  void ac23_edge_headerTwice() throws Exception {
++    MockHttpServletResponse response =
++        mvc.perform(
++                post("/accounts/ACC-1/deposits")
++                    .header("Idempotency-Key", newKey(), newKey())
++                    .contentType(MediaType.APPLICATION_JSON)
++                    .content(json("10.00")))
++            .andReturn()
++            .getResponse();
++
++    assertRejected(response, 400, INVALID_KEY);
++    assertBalance("ACC-1", "100.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-24: a key of exactly 64 characters is accepted")
++  void ac24_maxLengthKey() throws Exception {
++    // A UUID keeps the key unused in the shared context; padded to exactly 64.
++    String key = ("Ab9-" + UUID.randomUUID() + "-" + "z".repeat(64)).substring(0, 64);
++    assertThat(key).hasSize(64);
++
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-25: keys differing only in letter case are different keys")
++  void ac25_keysAreCaseSensitive() throws Exception {
++    String suffix = UUID.randomUUID().toString().toUpperCase();
++
++    assertAccepted(deposit("ACC-1", "KEY-A-" + suffix, "10.00"), "ACC-1", "110.00");
++    assertAccepted(deposit("ACC-1", ("KEY-A-" + suffix).toLowerCase(), "10.00"), "ACC-1", "120.00");
++    assertBalance("ACC-1", "120.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-26: a repeat returns the original confirmation and is not counted")
++  void ac26_repeat() throws Exception {
++    String key = newKey();
++    MockHttpServletResponse first = deposit("ACC-1", key, "10.00");
++    assertAccepted(first, "ACC-1", "110.00");
++    assertAccepted(deposit("ACC-1", newKey(), "25.00"), "ACC-1", "135.00");
++
++    for (int i = 0; i < 3; i++) {
++      MockHttpServletResponse repeat = deposit("ACC-1", key, "10.00");
++      assertAccepted(repeat, "ACC-1", "110.00");
++      assertThat(repeat.getContentAsString()).isEqualTo(first.getContentAsString());
++    }
++    assertBalance("ACC-1", "135.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-27: the same amount written differently is still a repeat")
++  void ac27_sameAmountDifferentText() throws Exception {
++    String key = newKey();
++    assertAccepted(deposit("ACC-1", key, "10"), "ACC-1", "110.00");
++
++    for (String same : new String[] {"10.00", "10.0", "010"}) {
++      assertAccepted(deposit("ACC-1", key, same), "ACC-1", "110.00");
++    }
++    assertAccepted(
++        send("ACC-1", key, "{\"amount\":10.00,\"currency\":\"EUR\"}"), "ACC-1", "110.00");
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @RepeatedTest(20)
++  @DisplayName("FEAT-002 AC-28: simultaneous copies of one deposit count once")
++  void ac28_simultaneousCopies() throws Exception {
++    String key = newKey();
++
++    List<MockHttpServletResponse> responses =
++        atTheSameMoment(
++            List.of(() -> deposit("ACC-1", key, "10.00"), () -> deposit("ACC-1", key, "10.00")));
++
++    for (MockHttpServletResponse response : responses) {
++      assertAccepted(response, "ACC-1", "110.00");
++    }
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-28: edge - 32 simultaneous copies count once")
++  void ac28_edge_manyCopies() throws Exception {
++    String key = newKey();
++    List<Callable<MockHttpServletResponse>> calls = new ArrayList<>();
++    for (int i = 0; i < 32; i++) {
++      calls.add(() -> deposit("ACC-1", key, "10.00"));
++    }
++
++    for (MockHttpServletResponse response : atTheSameMoment(calls)) {
++      assertAccepted(response, "ACC-1", "110.00");
++    }
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-29: a used key with a different amount is rejected")
++  void ac29_differentAmount() throws Exception {
++    String key = newKey();
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++
++    assertRejected(deposit("ACC-1", key, "20.00"), 422, CONFLICT);
++    assertRejected(deposit("ACC-1", key, "10.01"), 422, CONFLICT);
++    assertBalance("ACC-1", "110.00");
++
++    // The conflict leaves the original confirmation in place.
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-30: a used key with a different account is rejected")
++  void ac30_differentAccount() throws Exception {
++    String key = newKey();
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++
++    assertRejected(deposit("ACC-2", key, "10.00"), 422, CONFLICT);
++
++    assertBalance("ACC-2", "250.50");
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-30: edge - a used key with an unknown account is a conflicting reuse")
++  void ac30_edge_unknownAccountWithUsedKey() throws Exception {
++    String key = newKey();
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++
++    assertRejected(deposit("NOPE", key, "10.00"), 422, CONFLICT);
++    assertRejected(deposit("acc-1", key, "10.00"), 422, CONFLICT);
++
++    assertThat(repository.findById(new AccountId("NOPE"))).isEmpty();
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @RepeatedTest(20)
++  @DisplayName("FEAT-002 AC-30: edge - one key on two accounts at once, only one is accepted")
++  void ac30_edge_simultaneousAccounts() throws Exception {
++    String key = newKey();
++
++    List<MockHttpServletResponse> responses =
++        atTheSameMoment(
++            List.of(() -> deposit("ACC-1", key, "10.00"), () -> deposit("ACC-2", key, "10.00")));
++
++    boolean firstWon = responses.get(0).getStatus() == 200;
++    assertRejected(responses.get(firstWon ? 1 : 0), 422, CONFLICT);
++    assertAccepted(
++        responses.get(firstWon ? 0 : 1),
++        firstWon ? "ACC-1" : "ACC-2",
++        firstWon ? "110.00" : "260.50");
++    assertBalance("ACC-1", firstWon ? "110.00" : "100.00");
++    assertBalance("ACC-2", firstWon ? "250.50" : "260.50");
++    restoreSampleBalances();
++  }
++
++  @RepeatedTest(20)
++  @DisplayName("FEAT-002 AC-31: simultaneous different deposits with one key, one is accepted")
++  void ac31_simultaneousDifferentDeposits() throws Exception {
++    String key = newKey();
++
++    List<MockHttpServletResponse> responses =
++        atTheSameMoment(
++            List.of(() -> deposit("ACC-1", key, "10.00"), () -> deposit("ACC-1", key, "25.00")));
++
++    boolean firstWon = responses.get(0).getStatus() == 200;
++    String balance = firstWon ? "110.00" : "125.00";
++    assertAccepted(responses.get(firstWon ? 0 : 1), "ACC-1", balance);
++    assertRejected(responses.get(firstWon ? 1 : 0), 422, CONFLICT);
++    assertBalance("ACC-1", balance);
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-32: a rejected deposit does not use up its key")
++  void ac32_rejectedKeyStaysFree() throws Exception {
++    String key = newKey();
++    assertRejected(deposit("ACC-1", key, "0.00"), 400, INVALID_AMOUNT);
++
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++    assertBalance("ACC-1", "110.00");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-32: edge - no kind of rejection uses up the key")
++  void ac32_edge_everyRejectionKeepsKeyFree() throws Exception {
++    String key = newKey();
++    assertRejected(deposit("ACC-1", key, "10.005"), 400, INVALID_AMOUNT);
++    assertRejected(send("ACC-1", key, "{\"amount\":\"10.00\"}"), 400, INVALID_CURRENCY);
++    assertRejected(send("ACC-1", key, "garbled"), 400, GENERIC);
++    assertRejected(deposit("AC_1", key, "10.00"), 400, INVALID_ID);
++    assertRejected(deposit("NOPE", key, "10.00"), 404, NOT_FOUND);
++
++    assertAccepted(deposit("ACC-1", key, "10.00"), "ACC-1", "110.00");
++    assertBalance("ACC-1", "110.00");
++  }
++}
+diff --git a/src/test/java/com/banking/app/acceptance/DepositFailureAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/DepositFailureAcceptanceTest.java
+new file mode 100644
+index 0000000..52c9b0c
+--- /dev/null
++++ b/src/test/java/com/banking/app/acceptance/DepositFailureAcceptanceTest.java
+@@ -0,0 +1,118 @@
++package com.banking.app.acceptance;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.doCallRealMethod;
++import static org.mockito.Mockito.doThrow;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Money;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeUnit;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.http.MediaType;
++import org.springframework.mock.web.MockHttpServletResponse;
++import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
++import org.springframework.test.web.servlet.MockMvc;
++
++@SpringBootTest
++@AutoConfigureMockMvc
++class DepositFailureAcceptanceTest {
++
++  private static final String BODY = "{\"amount\":\"10.00\",\"currency\":\"EUR\"}";
++
++  @Autowired private MockMvc mvc;
++  @MockitoSpyBean private AccountRepository repository;
++
++  @AfterEach
++  void restoreSampleBalance() {
++    doCallRealMethod().when(repository).update(any(), any());
++    repository.update(new AccountId("ACC-1"), a -> a.withBalance(Money.of("100.00")));
++  }
++
++  private MockHttpServletResponse deposit(String key) throws Exception {
++    return mvc.perform(
++            post("/accounts/ACC-1/deposits")
++                .header("Idempotency-Key", key)
++                .contentType(MediaType.APPLICATION_JSON)
++                .content(BODY))
++        .andReturn()
++        .getResponse();
++  }
++
++  private String balance() throws Exception {
++    return mvc.perform(get("/accounts/ACC-1/balance"))
++        .andReturn()
++        .getResponse()
++        .getContentAsString();
++  }
++
++  private static RuntimeException failure() {
++    return new IllegalStateException("secret-internal-text com.banking.app.Internal");
++  }
++
++  private static void assertGenericFailure(MockHttpServletResponse response) throws Exception {
++    assertThat(response.getStatus()).isEqualTo(500);
++    assertThat(response.getContentType()).startsWith("application/problem+json");
++    assertThat(response.getContentAsString())
++        .contains("\"detail\":\"An unexpected error occurred.\"")
++        .doesNotContain(
++            "secret-internal-text", "IllegalStateException", "com.banking", "trace", "balance");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-20: an unexpected failure does not leak internals")
++  void ac20_failureDoesNotLeak() throws Exception {
++    doThrow(failure()).when(repository).update(any(), any());
++
++    assertGenericFailure(deposit("KEY-" + UUID.randomUUID()));
++
++    assertThat(balance()).contains("\"amount\":\"100.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-33: a failed deposit does not use up its key")
++  void ac33_failedKeyStaysFree() throws Exception {
++    String key = "KEY-A-" + UUID.randomUUID();
++    doThrow(failure()).when(repository).update(any(), any());
++    assertGenericFailure(deposit(key));
++
++    doCallRealMethod().when(repository).update(any(), any());
++    MockHttpServletResponse retry = deposit(key);
++
++    assertThat(retry.getStatus()).isEqualTo(200);
++    assertThat(retry.getContentAsString()).contains("\"balance\":\"110.00\"");
++    assertThat(balance()).contains("\"amount\":\"110.00\"");
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-33: edge - a copy sent alongside a failing one still counts once")
++  void ac33_edge_simultaneousCopyOfFailingDeposit() throws Exception {
++    String key = "KEY-A-" + UUID.randomUUID();
++    doThrow(failure()).doCallRealMethod().when(repository).update(any(), any());
++
++    CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> status(key));
++    CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> status(key));
++
++    assertThat(new Integer[] {first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)})
++        .containsExactlyInAnyOrder(500, 200);
++    assertThat(balance()).contains("\"amount\":\"110.00\"");
++  }
++
++  private int status(String key) {
++    try {
++      return deposit(key).getStatus();
++    } catch (Exception e) {
++      throw new IllegalStateException(e);
++    }
++  }
++}
+diff --git a/src/test/java/com/banking/app/acceptance/DepositRestartAcceptanceTest.java b/src/test/java/com/banking/app/acceptance/DepositRestartAcceptanceTest.java
+new file mode 100644
+index 0000000..9f1ae83
+--- /dev/null
++++ b/src/test/java/com/banking/app/acceptance/DepositRestartAcceptanceTest.java
+@@ -0,0 +1,66 @@
++package com.banking.app.acceptance;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import com.banking.app.BankingApplication;
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.time.Duration;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.Test;
++import org.skyscreamer.jsonassert.JSONAssert;
++import org.springframework.boot.builder.SpringApplicationBuilder;
++import org.springframework.context.ConfigurableApplicationContext;
++
++/** Real HTTP against an application that is started, stopped and started again. */
++class DepositRestartAcceptanceTest {
++
++  private static final String CONFIRMATION =
++      "{\"accountId\":\"ACC-1\",\"balance\":\"110.00\",\"currency\":\"EUR\"}";
++
++  private final HttpClient client = HttpClient.newHttpClient();
++
++  private static ConfigurableApplicationContext start() {
++    return new SpringApplicationBuilder(BankingApplication.class).run("--server.port=0");
++  }
++
++  private HttpResponse<String> deposit(ConfigurableApplicationContext context) throws Exception {
++    String port = context.getEnvironment().getProperty("local.server.port");
++    HttpRequest request =
++        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/accounts/ACC-1/deposits"))
++            .timeout(Duration.ofSeconds(10))
++            .header("Content-Type", "application/json")
++            .header("Idempotency-Key", "KEY-A")
++            .POST(
++                HttpRequest.BodyPublishers.ofString("{\"amount\":\"10.00\",\"currency\":\"EUR\"}"))
++            .build();
++    return client.send(request, HttpResponse.BodyHandlers.ofString());
++  }
++
++  @Test
++  @DisplayName("FEAT-002 AC-34: a restart forgets used keys together with balances")
++  void ac34_restartForgetsKeys() throws Exception {
++    ConfigurableApplicationContext before = start();
++    try {
++      HttpResponse<String> first = deposit(before);
++      assertThat(first.statusCode()).isEqualTo(200);
++      JSONAssert.assertEquals(CONFIRMATION, first.body(), true);
++    } finally {
++      before.close();
++    }
++
++    ConfigurableApplicationContext after = start();
++    try {
++      HttpResponse<String> again = deposit(after);
++      assertThat(again.statusCode()).isEqualTo(200);
++      JSONAssert.assertEquals(CONFIRMATION, again.body(), true);
++
++      // A further copy is now a repeat of the new deposit: it was counted exactly once.
++      JSONAssert.assertEquals(CONFIRMATION, deposit(after).body(), true);
++    } finally {
++      after.close();
++    }
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java b/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
+index 794da11..f48cf16 100644
+--- a/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
++++ b/src/test/java/com/banking/app/api/ApiExceptionHandlerTest.java
+@@ -6,8 +6,12 @@ import static org.mockito.Mockito.when;
+ 
+ import com.banking.app.domain.AccountId;
+ import com.banking.app.domain.AccountNotFoundException;
++import com.banking.app.domain.DepositKeyConflictException;
+ import com.banking.app.domain.InvalidAccountIdException;
++import com.banking.app.domain.InvalidAmountException;
++import com.banking.app.domain.InvalidDepositKeyException;
+ import java.io.IOException;
++import java.util.Arrays;
+ import java.util.List;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+@@ -21,6 +25,10 @@ import org.springframework.http.HttpStatusCode;
+ import org.springframework.http.ProblemDetail;
+ import org.springframework.http.ResponseEntity;
+ import org.springframework.mock.web.MockHttpServletRequest;
++import org.springframework.mock.web.MockHttpServletResponse;
++import org.springframework.validation.FieldError;
++import org.springframework.validation.method.ParameterErrors;
++import org.springframework.validation.method.ParameterValidationResult;
+ import org.springframework.web.HttpRequestMethodNotSupportedException;
+ import org.springframework.web.context.request.ServletWebRequest;
+ import org.springframework.web.method.annotation.HandlerMethodValidationException;
+@@ -38,24 +46,43 @@ class ApiExceptionHandlerTest {
+     return (ProblemDetail) response.getBody();
+   }
+ 
+-  private static HandlerMethodValidationException validationOn(String... parameterNames) {
++  private static ParameterValidationResult parameter(String name) {
++    MethodParameter parameter = mock(MethodParameter.class);
++    when(parameter.getParameterName()).thenReturn(name);
++    ParameterValidationResult result = mock(ParameterValidationResult.class);
++    when(result.getMethodParameter()).thenReturn(parameter);
++    return result;
++  }
++
++  private static ParameterErrors bodyFields(String... fields) {
++    ParameterErrors errors = mock(ParameterErrors.class);
++    List<FieldError> fieldErrors =
++        Arrays.stream(fields).map(f -> new FieldError("request", f, "internal text")).toList();
++    when(errors.getFieldErrors()).thenReturn(fieldErrors);
++    return errors;
++  }
++
++  private static HandlerMethodValidationException validation(ParameterValidationResult... results) {
+     HandlerMethodValidationException ex = mock(HandlerMethodValidationException.class);
+-    List<org.springframework.validation.method.ParameterValidationResult> results =
+-        java.util.Arrays.stream(parameterNames)
+-            .map(
+-                name -> {
+-                  MethodParameter parameter = mock(MethodParameter.class);
+-                  when(parameter.getParameterName()).thenReturn(name);
+-                  var result =
+-                      mock(org.springframework.validation.method.ParameterValidationResult.class);
+-                  when(result.getMethodParameter()).thenReturn(parameter);
+-                  return result;
+-                })
+-            .toList();
+-    when(ex.getParameterValidationResults()).thenReturn(results);
++    when(ex.getParameterValidationResults()).thenReturn(List.of(results));
+     return ex;
+   }
+ 
++  private String validationDetail(ParameterValidationResult... results) {
++    HttpStatusCode status = HttpStatus.BAD_REQUEST;
++    ResponseEntity<Object> response =
++        handler.handleHandlerMethodValidationException(
++            validation(results), new HttpHeaders(), status, request);
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
++    return body(response).getDetail();
++  }
++
++  private static MockHttpServletResponse committed() {
++    MockHttpServletResponse response = new MockHttpServletResponse();
++    response.setCommitted(true);
++    return response;
++  }
++
+   @Test
+   void shouldReturn404FixedDetail_whenAccountNotFound() {
+     ResponseEntity<ProblemDetail> response =
+@@ -72,23 +99,86 @@ class ApiExceptionHandlerTest {
+     assertThat(response.getBody().getDetail()).isEqualTo(ApiExceptionHandler.INVALID_ID_DETAIL);
+   }
+ 
++  @Test
++  void shouldReturn400AmountDetail_whenInvalidAmount() {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleInvalidAmount(new InvalidAmountException());
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
++    assertThat(response.getBody().getDetail())
++        .isEqualTo(
++            "The amount is invalid. It must be a plain number greater than zero with at most 2"
++                + " decimal places.");
++  }
++
++  @Test
++  void shouldReturn400KeyDetail_whenInvalidDepositKey() {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleInvalidDepositKey(new InvalidDepositKeyException());
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
++    assertThat(response.getBody().getDetail())
++        .isEqualTo(
++            "The Idempotency-Key header is invalid. It must be 1 to 64 letters, digits or"
++                + " hyphens.");
++  }
++
++  @Test
++  void shouldReturn422_whenDepositKeyConflicts() {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleDepositKeyConflict(new DepositKeyConflictException());
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
++    assertThat(response.getBody().getDetail())
++        .isEqualTo("The idempotency key was already used for a different deposit.");
++  }
++
+   @Test
+   void shouldReturn500WithoutMessage_whenUnexpected() {
+     ResponseEntity<ProblemDetail> response =
+-        handler.handleUnexpected(new IllegalStateException("secret-internal-text"));
++        handler.handleUnexpected(
++            new IllegalStateException("secret-internal-text"), new MockHttpServletResponse());
+     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+     assertThat(response.getBody().getDetail()).isEqualTo("An unexpected error occurred.");
+     assertThat(response.getBody().toString()).doesNotContain("secret-internal-text");
+   }
+ 
+   @Test
+-  void shouldReturnNullWithoutErrorLog_whenClientDisconnected(CapturedOutput output) {
++  void shouldReturnNullWithoutErrorLog_whenClientDisconnectedAndCommitted(CapturedOutput output) {
+     ResponseEntity<ProblemDetail> response =
+-        handler.handleUnexpected(new IOException("Broken pipe"));
++        handler.handleUnexpected(new IOException("Broken pipe"), committed());
+     assertThat(response).isNull();
+     assertThat(output.getAll()).doesNotContain("ERROR");
+   }
+ 
++  @Test
++  void shouldReturn500AndLog_whenDisconnectLikeFailureButNotCommitted(CapturedOutput output) {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleUnexpected(new IOException("Broken pipe"), new MockHttpServletResponse());
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
++    assertThat(output.getAll()).contains("ERROR");
++  }
++
++  @Test
++  void shouldLogAndReturn500_whenCommittedButNotADisconnect(CapturedOutput output) {
++    ResponseEntity<ProblemDetail> response =
++        handler.handleUnexpected(new IllegalStateException("boom"), committed());
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
++    assertThat(output.getAll()).contains("ERROR");
++  }
++
++  @Test
++  void shouldReturnNullButLog_when5xxAndResponseCommitted(CapturedOutput output) {
++    ServletWebRequest committedRequest =
++        new ServletWebRequest(new MockHttpServletRequest("GET", "/accounts/x"), committed());
++    ResponseEntity<Object> response =
++        handler.handleExceptionInternal(
++            new IllegalStateException("boom"),
++            null,
++            new HttpHeaders(),
++            HttpStatus.INTERNAL_SERVER_ERROR,
++            committedRequest);
++    assertThat(response).isNull();
++    assertThat(output.getAll()).contains("Unexpected framework error while handling request");
++  }
++
+   @Test
+   void shouldReplaceDetail_when404FromSpring() throws Exception {
+     NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.GET, "does-not-exist");
+@@ -166,22 +256,29 @@ class ApiExceptionHandlerTest {
+   }
+ 
+   @Test
+-  void shouldReturn400IdentifierDetail_whenValidationFailsOnId() {
+-    HttpStatusCode status = HttpStatus.BAD_REQUEST;
+-    ResponseEntity<Object> response =
+-        handler.handleHandlerMethodValidationException(
+-            validationOn("id"), new HttpHeaders(), status, request);
+-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+-    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.INVALID_ID_DETAIL);
++  void shouldReturnParameterDetail_whenValidationFailsOnOneParameter() {
++    assertThat(validationDetail(parameter("id"))).isEqualTo(ApiExceptionHandler.INVALID_ID_DETAIL);
++    assertThat(validationDetail(parameter("idempotencyKey")))
++        .isEqualTo(ApiExceptionHandler.INVALID_KEY_DETAIL);
+   }
+ 
+   @Test
+-  void shouldReturnGenericDetail_whenValidationFailsOnAnotherParameter() {
+-    HttpStatusCode status = HttpStatus.BAD_REQUEST;
+-    ResponseEntity<Object> response =
+-        handler.handleHandlerMethodValidationException(
+-            validationOn("id", "amount"), new HttpHeaders(), status, request);
+-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+-    assertThat(body(response).getDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++  void shouldReturnFieldDetail_whenValidationFailsOnOneBodyField() {
++    assertThat(validationDetail(bodyFields("amount")))
++        .isEqualTo(ApiExceptionHandler.INVALID_AMOUNT_DETAIL);
++    assertThat(validationDetail(bodyFields("currency")))
++        .isEqualTo(ApiExceptionHandler.INVALID_CURRENCY_DETAIL);
++    assertThat(validationDetail(bodyFields("amount", "amount")))
++        .isEqualTo(ApiExceptionHandler.INVALID_AMOUNT_DETAIL);
++  }
++
++  @Test
++  void shouldReturnGenericDetail_whenSeveralOrUnknownFaults() {
++    assertThat(validationDetail(parameter("id"), bodyFields("amount")))
++        .isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++    assertThat(validationDetail(bodyFields("amount", "currency")))
++        .isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++    assertThat(validationDetail(parameter("other"))).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
++    assertThat(validationDetail()).isEqualTo(ApiExceptionHandler.GENERIC_DETAIL);
+   }
+ }
+diff --git a/src/test/java/com/banking/app/api/DepositControllerTest.java b/src/test/java/com/banking/app/api/DepositControllerTest.java
+new file mode 100644
+index 0000000..8f95b63
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/DepositControllerTest.java
+@@ -0,0 +1,36 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++
++import com.banking.app.application.DepositService;
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.Money;
++import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpHeaders;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++class DepositControllerTest {
++
++  private final DepositService service = mock(DepositService.class);
++  private final DepositController controller = new DepositController(service);
++
++  @Test
++  void shouldDelegateMapAndDisableCaching() {
++    Deposit deposit =
++        new Deposit(new DepositKey("KEY-A"), new AccountId("ACC-1"), Money.of("50.25"));
++    when(service.deposit(deposit)).thenReturn(new AcceptedDeposit(deposit, Money.of("150.25")));
++
++    ResponseEntity<DepositResponse> response =
++        controller.deposit("ACC-1", "KEY-A", new DepositRequest("50.25", "EUR"));
++
++    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
++    assertThat(response.getBody()).isEqualTo(new DepositResponse("ACC-1", "150.25", "EUR"));
++    assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).contains("no-store");
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/DepositControllerWebTest.java b/src/test/java/com/banking/app/api/DepositControllerWebTest.java
+new file mode 100644
+index 0000000..48c8362
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/DepositControllerWebTest.java
+@@ -0,0 +1,197 @@
++package com.banking.app.api;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.verifyNoInteractions;
++import static org.mockito.Mockito.when;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import com.banking.app.application.DepositService;
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.Money;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.CsvSource;
++import org.junit.jupiter.params.provider.ValueSource;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
++import org.springframework.context.annotation.Import;
++import org.springframework.http.MediaType;
++import org.springframework.test.context.bean.override.mockito.MockitoBean;
++import org.springframework.test.web.servlet.MockMvc;
++import org.springframework.test.web.servlet.ResultActions;
++
++/** Proves each single fault gives its own detail against real Spring validation and Jackson. */
++@WebMvcTest(DepositController.class)
++@Import(RequestLimitsConfiguration.class)
++class DepositControllerWebTest {
++
++  private static final String VALID = "{\"amount\":\"10.00\",\"currency\":\"EUR\"}";
++
++  @Autowired private MockMvc mvc;
++  @MockitoBean private DepositService service;
++
++  private ResultActions deposit(String id, String key, String body) throws Exception {
++    var request =
++        post("/accounts/{id}/deposits", id).contentType(MediaType.APPLICATION_JSON).content(body);
++    if (key != null) {
++      request.header("Idempotency-Key", key);
++    }
++    return mvc.perform(request);
++  }
++
++  private void expectRejected(ResultActions result, String detail) throws Exception {
++    result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(detail));
++    verifyNoInteractions(service);
++  }
++
++  private void echoBalance() {
++    when(service.deposit(any()))
++        .thenAnswer(
++            call -> {
++              Deposit deposit = call.getArgument(0);
++              return new AcceptedDeposit(deposit, deposit.amount());
++            });
++  }
++
++  @Test
++  void shouldAnswerWithNoStore_whenValid() throws Exception {
++    echoBalance();
++    deposit("ACC-1", "KEY-A", VALID)
++        .andExpect(status().isOk())
++        .andExpect(header().string("Cache-Control", "no-store"))
++        .andExpect(jsonPath("$.accountId").value("ACC-1"))
++        .andExpect(jsonPath("$.balance").value(Money.of("10").amount().toPlainString()))
++        .andExpect(jsonPath("$.currency").value("EUR"))
++        .andExpect(jsonPath("$.length()").value(3));
++  }
++
++  @ParameterizedTest
++  @CsvSource({
++    "10,10.00",
++    "10.5,10.50",
++    "10.10,10.10",
++    "123456789012345678.91,123456789012345678.91"
++  })
++  void shouldReadJsonNumberAsItsLiteralText(String written, String read) throws Exception {
++    echoBalance();
++    deposit("ACC-1", "KEY-A", "{\"amount\":" + written + ",\"currency\":\"EUR\"}")
++        .andExpect(status().isOk())
++        .andExpect(jsonPath("$.balance").value(read));
++  }
++
++  @ParameterizedTest
++  @ValueSource(
++      strings = {
++        "\"ten\"",
++        "\"-10\"",
++        "-10",
++        "\"10.005\"",
++        "10.005",
++        "10.500",
++        "1e3",
++        "\"1E+999999999\"",
++        "\"+1\"",
++        "\" 1\"",
++        "\"\"",
++        "null",
++        "true",
++        "\"0\"",
++        "\"0.00\""
++      })
++  void shouldGiveAmountDetail(String amount) throws Exception {
++    expectRejected(
++        deposit("ACC-1", "KEY-A", "{\"amount\":" + amount + ",\"currency\":\"EUR\"}"),
++        ApiExceptionHandler.INVALID_AMOUNT_DETAIL);
++  }
++
++  @ParameterizedTest
++  @ValueSource(strings = {"{\"currency\":\"EUR\"}"})
++  void shouldGiveAmountDetail_whenAmountMissing(String body) throws Exception {
++    expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.INVALID_AMOUNT_DETAIL);
++  }
++
++  @ParameterizedTest
++  @ValueSource(
++      strings = {
++        "{\"amount\":\"10\",\"currency\":\"USD\"}",
++        "{\"amount\":\"10\",\"currency\":\"eur\"}",
++        "{\"amount\":\"10\",\"currency\":null}",
++        "{\"amount\":\"10\"}"
++      })
++  void shouldGiveCurrencyDetail(String body) throws Exception {
++    expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.INVALID_CURRENCY_DETAIL);
++  }
++
++  @ParameterizedTest
++  @ValueSource(strings = {"", "K_1", "KEY-A,KEY-A"})
++  void shouldGiveKeyDetail_whenKeyMalformed(String key) throws Exception {
++    expectRejected(deposit("ACC-1", key, VALID), ApiExceptionHandler.INVALID_KEY_DETAIL);
++  }
++
++  @Test
++  void shouldGiveKeyDetail_whenKeyMissingTooLongOrSentTwice() throws Exception {
++    expectRejected(deposit("ACC-1", null, VALID), ApiExceptionHandler.INVALID_KEY_DETAIL);
++    expectRejected(deposit("ACC-1", "a".repeat(65), VALID), ApiExceptionHandler.INVALID_KEY_DETAIL);
++    expectRejected(
++        mvc.perform(
++            post("/accounts/{id}/deposits", "ACC-1")
++                .header("Idempotency-Key", "KEY-A", "KEY-B")
++                .contentType(MediaType.APPLICATION_JSON)
++                .content(VALID)),
++        ApiExceptionHandler.INVALID_KEY_DETAIL);
++  }
++
++  @Test
++  void shouldGiveIdentifierDetail_whenIdMalformed() throws Exception {
++    expectRejected(deposit("AC_1", "KEY-A", VALID), ApiExceptionHandler.INVALID_ID_DETAIL);
++  }
++
++  @Test
++  void shouldGiveGenericDetail_whenSeveralFaults() throws Exception {
++    expectRejected(
++        deposit("AC_1", "KEY-A", "{\"currency\":\"EUR\"}"), ApiExceptionHandler.GENERIC_DETAIL);
++    expectRejected(deposit("ACC-1", "KEY-A", "{}"), ApiExceptionHandler.GENERIC_DETAIL);
++  }
++
++  @ParameterizedTest
++  @ValueSource(strings = {"{\"amount\":", "", "null", "[]"})
++  void shouldGiveGenericDetail_whenBodyUnreadable(String body) throws Exception {
++    expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.GENERIC_DETAIL);
++  }
++
++  @Test
++  void shouldGiveGenericDetail_whenBodyTooLarge() throws Exception {
++    String body = "{\"amount\":\"" + "1".repeat(20_000) + "\",\"currency\":\"EUR\"}";
++    expectRejected(deposit("ACC-1", "KEY-A", body), ApiExceptionHandler.GENERIC_DETAIL);
++  }
++
++  @Test
++  void shouldAccept_whenAmountHasThousandDigits() throws Exception {
++    echoBalance();
++    deposit("ACC-1", "KEY-A", "{\"amount\":\"" + "1".repeat(1_000) + "\",\"currency\":\"EUR\"}")
++        .andExpect(status().isOk());
++  }
++
++  /** Jackson's own default limit for numbers (1,000 characters); strings are not affected. */
++  @Test
++  void shouldGiveGenericDetail_whenJsonNumberHasMoreThanThousandDigits() throws Exception {
++    expectRejected(
++        deposit("ACC-1", "KEY-A", "{\"amount\":" + "1".repeat(1_001) + ",\"currency\":\"EUR\"}"),
++        ApiExceptionHandler.GENERIC_DETAIL);
++  }
++
++  @Test
++  void shouldAnswer415_whenContentTypeIsNotJson() throws Exception {
++    mvc.perform(
++            post("/accounts/{id}/deposits", "ACC-1")
++                .header("Idempotency-Key", "KEY-A")
++                .contentType(MediaType.TEXT_PLAIN)
++                .content(VALID))
++        .andExpect(status().isUnsupportedMediaType())
++        .andExpect(jsonPath("$.detail").value(ApiExceptionHandler.GENERIC_DETAIL));
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/DepositResponseTest.java b/src/test/java/com/banking/app/api/DepositResponseTest.java
+new file mode 100644
+index 0000000..a7c6061
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/DepositResponseTest.java
+@@ -0,0 +1,21 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.Money;
++import org.junit.jupiter.api.Test;
++
++class DepositResponseTest {
++
++  @Test
++  void shouldMapAccountNewBalanceAndCurrency() {
++    Deposit deposit =
++        new Deposit(new DepositKey("KEY-A"), new AccountId("ACC-1"), Money.of("50.25"));
++    assertThat(DepositResponse.from(new AcceptedDeposit(deposit, Money.of("150.2"))))
++        .isEqualTo(new DepositResponse("ACC-1", "150.20", "EUR"));
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/HealthProbesDisabledTest.java b/src/test/java/com/banking/app/api/HealthProbesDisabledTest.java
+new file mode 100644
+index 0000000..afe8ffe
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/HealthProbesDisabledTest.java
+@@ -0,0 +1,23 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++import org.junit.jupiter.api.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.actuate.health.HealthEndpointGroups;
++import org.springframework.boot.test.context.SpringBootTest;
++
++/**
++ * Kubernetes must not switch the probe groups on: UnknownHealthPathFilter assumes there are none.
++ * Checked on the groups themselves, because the filter would hide them from an HTTP test.
++ */
++@SpringBootTest(properties = "spring.main.cloud-platform=kubernetes")
++class HealthProbesDisabledTest {
++
++  @Autowired private HealthEndpointGroups groups;
++
++  @Test
++  void shouldDefineNoHealthGroups_onKubernetes() {
++    assertThat(groups.getNames()).isEmpty();
++  }
++}
+diff --git a/src/test/java/com/banking/app/api/RequestLimitsConfigurationTest.java b/src/test/java/com/banking/app/api/RequestLimitsConfigurationTest.java
+new file mode 100644
+index 0000000..2f444c2
+--- /dev/null
++++ b/src/test/java/com/banking/app/api/RequestLimitsConfigurationTest.java
+@@ -0,0 +1,42 @@
++package com.banking.app.api;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++import com.fasterxml.jackson.core.exc.StreamConstraintsException;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import java.io.ByteArrayInputStream;
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++import org.junit.jupiter.api.Test;
++import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
++
++class RequestLimitsConfigurationTest {
++
++  private final ObjectMapper mapper = mapper();
++
++  private static ObjectMapper mapper() {
++    Jackson2ObjectMapperBuilder builder = new Jackson2ObjectMapperBuilder();
++    new RequestLimitsConfiguration().requestSizeLimit().customize(builder);
++    return builder.build();
++  }
++
++  /** A JSON document of exactly the given number of bytes. */
++  private static InputStream document(int bytes) {
++    String json = "{\"a\":\"" + "x".repeat(bytes - 8) + "\"}";
++    return new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
++  }
++
++  @Test
++  void shouldAccept8KiB() throws Exception {
++    assertThat(mapper.readTree(document(8_192)).get("a").asText()).hasSize(8_184);
++  }
++
++  @Test
++  void shouldRefuseLargeDocuments() {
++    for (int bytes : new int[] {16_500, 20_000}) {
++      assertThatThrownBy(() -> mapper.readTree(document(bytes)))
++          .isInstanceOf(StreamConstraintsException.class);
++    }
++  }
++}
+diff --git a/src/test/java/com/banking/app/application/AccountQueryServiceTest.java b/src/test/java/com/banking/app/application/AccountQueryServiceTest.java
+index 3cfb23e..b78557a 100644
+--- a/src/test/java/com/banking/app/application/AccountQueryServiceTest.java
++++ b/src/test/java/com/banking/app/application/AccountQueryServiceTest.java
+@@ -27,6 +27,7 @@ class AccountQueryServiceTest {
+     when(repository.findById(id)).thenReturn(Optional.of(account));
+     assertThat(service.getAccount(id)).isEqualTo(account);
+     verify(repository, never()).save(any());
++    verify(repository, never()).update(any(), any());
+   }
+ 
+   @Test
+@@ -36,5 +37,6 @@ class AccountQueryServiceTest {
+         .isInstanceOfSatisfying(
+             AccountNotFoundException.class, ex -> assertThat(ex.id()).isEqualTo(id));
+     verify(repository, never()).save(any());
++    verify(repository, never()).update(any(), any());
+   }
+ }
+diff --git a/src/test/java/com/banking/app/application/DepositServiceTest.java b/src/test/java/com/banking/app/application/DepositServiceTest.java
+new file mode 100644
+index 0000000..63c1589
+--- /dev/null
++++ b/src/test/java/com/banking/app/application/DepositServiceTest.java
+@@ -0,0 +1,169 @@
++package com.banking.app.application;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.doCallRealMethod;
++import static org.mockito.Mockito.doThrow;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.spy;
++import static org.mockito.Mockito.verify;
++
++import com.banking.app.domain.Account;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.AccountNotFoundException;
++import com.banking.app.domain.AccountRepository;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.DepositKeyConflictException;
++import com.banking.app.domain.Money;
++import com.banking.app.infrastructure.InMemoryAccountRepository;
++import com.banking.app.infrastructure.InMemoryDepositRepository;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.Callable;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutionException;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import org.junit.jupiter.api.Test;
++
++class DepositServiceTest {
++
++  private final AccountId one = new AccountId("ACC-1");
++  private final AccountId two = new AccountId("ACC-2");
++  private final AccountRepository accounts =
++      spy(
++          new InMemoryAccountRepository(
++              List.of(new Account(one, Money.of("100.00")), new Account(two, Money.of("250.50")))));
++  private final DepositService service =
++      new DepositService(accounts, new InMemoryDepositRepository());
++
++  private static Deposit deposit(String key, AccountId id, String amount) {
++    return new Deposit(new DepositKey(key), id, Money.of(amount));
++  }
++
++  private Money balance(AccountId id) {
++    return accounts.findById(id).orElseThrow().balance();
++  }
++
++  @Test
++  void shouldAddAmountAndReportNewBalance() {
++    assertThat(service.deposit(deposit("A", one, "50.25")).newBalance())
++        .isEqualTo(Money.of("150.25"));
++    assertThat(balance(one)).isEqualTo(Money.of("150.25"));
++    assertThat(balance(two)).isEqualTo(Money.of("250.50"));
++    verify(accounts, never()).save(any());
++  }
++
++  @Test
++  void shouldReturnOriginalConfirmation_whenRepeatedAfterAnotherDeposit() {
++    service.deposit(deposit("A", one, "10"));
++    service.deposit(deposit("B", one, "25"));
++
++    assertThat(service.deposit(deposit("A", one, "10.00")).newBalance())
++        .isEqualTo(Money.of("110.00"));
++    assertThat(balance(one)).isEqualTo(Money.of("135.00"));
++  }
++
++  @Test
++  void shouldRejectConflict_whenAmountDiffers() {
++    service.deposit(deposit("A", one, "10"));
++
++    assertThatThrownBy(() -> service.deposit(deposit("A", one, "20")))
++        .isInstanceOf(DepositKeyConflictException.class)
++        .hasMessage("The deposit key was already used.");
++    assertThat(balance(one)).isEqualTo(Money.of("110.00"));
++  }
++
++  @Test
++  void shouldRejectConflict_whenAccountDiffers() {
++    service.deposit(deposit("A", one, "10"));
++
++    assertThatThrownBy(() -> service.deposit(deposit("A", two, "10")))
++        .isInstanceOf(DepositKeyConflictException.class);
++    assertThat(balance(one)).isEqualTo(Money.of("110.00"));
++    assertThat(balance(two)).isEqualTo(Money.of("250.50"));
++  }
++
++  @Test
++  void shouldLeaveKeyFree_whenAccountUnknown() {
++    AccountId unknown = new AccountId("NOPE");
++
++    assertThatThrownBy(() -> service.deposit(deposit("A", unknown, "10")))
++        .isInstanceOf(AccountNotFoundException.class);
++    assertThat(accounts.findById(unknown)).isEmpty();
++    assertThat(service.deposit(deposit("A", one, "10")).newBalance()).isEqualTo(Money.of("110.00"));
++  }
++
++  @Test
++  void shouldLeaveKeyFree_whenUpdateFails() {
++    doThrow(new IllegalStateException("boom")).when(accounts).update(any(), any());
++    assertThatThrownBy(() -> service.deposit(deposit("A", one, "10")))
++        .isInstanceOf(IllegalStateException.class);
++    assertThat(balance(one)).isEqualTo(Money.of("100.00"));
++
++    doCallRealMethod().when(accounts).update(any(), any());
++    assertThat(service.deposit(deposit("A", one, "10")).newBalance()).isEqualTo(Money.of("110.00"));
++    verify(accounts, never()).save(any());
++  }
++
++  @Test
++  void shouldNotLoseUpdates_whenDifferentKeysAreConcurrent() throws Exception {
++    List<Callable<Object>> calls = new ArrayList<>();
++    for (int i = 0; i < 8; i++) {
++      Deposit deposit = deposit("K-" + i, one, "10.00");
++      calls.add(() -> service.deposit(deposit));
++    }
++
++    for (Future<Object> future : runTogether(calls)) {
++      future.get();
++    }
++
++    assertThat(balance(one)).isEqualTo(Money.of("180.00"));
++  }
++
++  @Test
++  void shouldAcceptExactlyOne_whenOneKeyIsSentForTwoAccountsAtOnce() throws Exception {
++    List<Future<Object>> futures =
++        runTogether(
++            List.of(
++                () -> service.deposit(deposit("A", one, "10")),
++                () -> service.deposit(deposit("A", two, "10"))));
++
++    int accepted = 0;
++    for (Future<Object> future : futures) {
++      try {
++        future.get();
++        accepted++;
++      } catch (ExecutionException e) {
++        assertThat(e.getCause()).isInstanceOf(DepositKeyConflictException.class);
++      }
++    }
++
++    assertThat(accepted).isEqualTo(1);
++    assertThat(balance(one).plus(balance(two))).isEqualTo(Money.of("360.50"));
++  }
++
++  private static List<Future<Object>> runTogether(List<Callable<Object>> calls)
++      throws InterruptedException {
++    ExecutorService pool = Executors.newFixedThreadPool(calls.size());
++    CountDownLatch ready = new CountDownLatch(calls.size());
++    try {
++      List<Callable<Object>> gated = new ArrayList<>();
++      for (Callable<Object> call : calls) {
++        gated.add(
++            () -> {
++              ready.countDown();
++              assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
++              return call.call();
++            });
++      }
++      return pool.invokeAll(gated, 10, TimeUnit.SECONDS);
++    } finally {
++      pool.shutdownNow();
++    }
++  }
++}
+diff --git a/src/test/java/com/banking/app/domain/AccountTest.java b/src/test/java/com/banking/app/domain/AccountTest.java
+index d060fc1..4cf05a3 100644
+--- a/src/test/java/com/banking/app/domain/AccountTest.java
++++ b/src/test/java/com/banking/app/domain/AccountTest.java
+@@ -35,6 +35,13 @@ class AccountTest {
+     assertThat(original.balance()).isEqualTo(Money.of("1.00"));
+   }
+ 
++  @Test
++  void shouldReturnIncreasedCopy_whenDeposit() {
++    Account original = new Account(id, Money.of("100.00"));
++    assertThat(original.deposit(Money.of("50.25"))).isEqualTo(new Account(id, Money.of("150.25")));
++    assertThat(original.balance()).isEqualTo(Money.of("100.00"));
++  }
++
+   @Test
+   void shouldBeEqual_whenIdAndBalanceEqual() {
+     assertThat(new Account(id, Money.of("1.00"))).isEqualTo(new Account(id, Money.of("1.0")));
+diff --git a/src/test/java/com/banking/app/domain/DepositKeyTest.java b/src/test/java/com/banking/app/domain/DepositKeyTest.java
+new file mode 100644
+index 0000000..1812ed5
+--- /dev/null
++++ b/src/test/java/com/banking/app/domain/DepositKeyTest.java
+@@ -0,0 +1,29 @@
++package com.banking.app.domain;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++import org.junit.jupiter.api.Test;
++
++class DepositKeyTest {
++
++  @Test
++  void shouldAccept_whenOneToSixtyFourLettersDigitsOrHyphens() {
++    assertThat(new DepositKey("a").value()).isEqualTo("a");
++    assertThat(new DepositKey("Ab-9".repeat(16)).value()).hasSize(64);
++  }
++
++  @Test
++  void shouldBeCaseSensitive() {
++    assertThat(new DepositKey("KEY-A")).isNotEqualTo(new DepositKey("key-a"));
++  }
++
++  @Test
++  void shouldReject_whenNullOrBadFormat() {
++    for (String value : new String[] {null, "", "a".repeat(65), "K_1", " K", "K,K", "K\n"}) {
++      assertThatThrownBy(() -> new DepositKey(value))
++          .isInstanceOf(InvalidDepositKeyException.class)
++          .hasMessage("The deposit key is invalid.");
++    }
++  }
++}
+diff --git a/src/test/java/com/banking/app/domain/DepositTest.java b/src/test/java/com/banking/app/domain/DepositTest.java
+new file mode 100644
+index 0000000..6132f59
+--- /dev/null
++++ b/src/test/java/com/banking/app/domain/DepositTest.java
+@@ -0,0 +1,44 @@
++package com.banking.app.domain;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++import org.junit.jupiter.api.Test;
++
++class DepositTest {
++
++  private final DepositKey key = new DepositKey("KEY-A");
++  private final AccountId id = new AccountId("ACC-1");
++
++  @Test
++  void shouldBeTheSameDeposit_whenAmountIsWrittenDifferently() {
++    assertThat(new Deposit(key, id, Money.of("10")))
++        .isEqualTo(new Deposit(key, id, Money.of("10.00")));
++  }
++
++  @Test
++  void shouldDiffer_whenAmountOrAccountDiffers() {
++    Deposit deposit = new Deposit(key, id, Money.of("10"));
++    assertThat(deposit).isNotEqualTo(new Deposit(key, id, Money.of("20")));
++    assertThat(deposit).isNotEqualTo(new Deposit(key, new AccountId("ACC-2"), Money.of("10")));
++  }
++
++  @Test
++  void shouldReject_whenZeroAmount() {
++    assertThatThrownBy(() -> new Deposit(key, id, Money.zero()))
++        .isInstanceOf(InvalidAmountException.class);
++  }
++
++  @Test
++  void shouldReject_whenAnyComponentIsNull() {
++    assertThatThrownBy(() -> new Deposit(null, id, Money.of("1")))
++        .isInstanceOf(NullPointerException.class);
++    assertThatThrownBy(() -> new Deposit(key, null, Money.of("1")))
++        .isInstanceOf(NullPointerException.class);
++    assertThatThrownBy(() -> new Deposit(key, id, null)).isInstanceOf(NullPointerException.class);
++    assertThatThrownBy(() -> new AcceptedDeposit(null, Money.zero()))
++        .isInstanceOf(NullPointerException.class);
++    assertThatThrownBy(() -> new AcceptedDeposit(new Deposit(key, id, Money.of("1")), null))
++        .isInstanceOf(NullPointerException.class);
++  }
++}
+diff --git a/src/test/java/com/banking/app/domain/MoneyTest.java b/src/test/java/com/banking/app/domain/MoneyTest.java
+index 46827c3..0131434 100644
+--- a/src/test/java/com/banking/app/domain/MoneyTest.java
++++ b/src/test/java/com/banking/app/domain/MoneyTest.java
+@@ -38,6 +38,13 @@ class MoneyTest {
+     assertThatThrownBy(() -> new Money(null)).isInstanceOf(InvalidAmountException.class);
+   }
+ 
++  @Test
++  void shouldReject_whenScaleIsNegative() {
++    for (String value : new String[] {"1E+3", "1E+999999999", "1E+2147483647"}) {
++      assertThatThrownBy(() -> Money.of(value)).isInstanceOf(InvalidAmountException.class);
++    }
++  }
++
+   @Test
+   void shouldNotLeakInput_whenRejected() {
+     assertThatThrownBy(() -> Money.of("secret-abc"))
+diff --git a/src/test/java/com/banking/app/infrastructure/InMemoryDepositRepositoryTest.java b/src/test/java/com/banking/app/infrastructure/InMemoryDepositRepositoryTest.java
+new file mode 100644
+index 0000000..99303e2
+--- /dev/null
++++ b/src/test/java/com/banking/app/infrastructure/InMemoryDepositRepositoryTest.java
+@@ -0,0 +1,122 @@
++package com.banking.app.infrastructure;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++import com.banking.app.domain.AcceptedDeposit;
++import com.banking.app.domain.AccountId;
++import com.banking.app.domain.Deposit;
++import com.banking.app.domain.DepositKey;
++import com.banking.app.domain.Money;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.junit.jupiter.api.Test;
++
++class InMemoryDepositRepositoryTest {
++
++  private final InMemoryDepositRepository repository = new InMemoryDepositRepository();
++  private final DepositKey key = new DepositKey("KEY-A");
++
++  private AcceptedDeposit result(String amount) {
++    return new AcceptedDeposit(
++        new Deposit(key, new AccountId("ACC-1"), Money.of(amount)), Money.of(amount));
++  }
++
++  @Test
++  void shouldReturnRecordedResultWithoutRunningAgain() {
++    AcceptedDeposit first = repository.recordOnce(key, () -> result("10"));
++    AtomicInteger runs = new AtomicInteger();
++    AcceptedDeposit second =
++        repository.recordOnce(
++            key,
++            () -> {
++              runs.incrementAndGet();
++              return result("20");
++            });
++    assertThat(second).isEqualTo(first);
++    assertThat(runs).hasValue(0);
++  }
++
++  @Test
++  void shouldTreatKeysAsCaseSensitive() {
++    repository.recordOnce(key, () -> result("10"));
++    assertThat(repository.recordOnce(new DepositKey("key-a"), () -> result("20")))
++        .isEqualTo(result("20"));
++  }
++
++  @Test
++  void shouldRecordNothing_whenOperationThrows() {
++    assertThatThrownBy(
++            () ->
++                repository.recordOnce(
++                    key,
++                    () -> {
++                      throw new IllegalStateException("boom");
++                    }))
++        .isInstanceOf(IllegalStateException.class)
++        .hasMessage("boom");
++    assertThat(repository.recordOnce(key, () -> result("10"))).isEqualTo(result("10"));
++  }
++
++  @Test
++  void shouldThrowAndRecordNothing_whenOperationReturnsNull() {
++    assertThatThrownBy(() -> repository.recordOnce(key, () -> null))
++        .isInstanceOf(IllegalStateException.class);
++    assertThat(repository.recordOnce(key, () -> result("10"))).isEqualTo(result("10"));
++  }
++
++  @Test
++  void shouldMakeSecondCallerWait_whenSameKeyIsInProgress() throws Exception {
++    CountDownLatch entered = new CountDownLatch(1);
++    CountDownLatch release = new CountDownLatch(1);
++    AtomicInteger secondRuns = new AtomicInteger();
++    ExecutorService pool = Executors.newFixedThreadPool(2);
++    try {
++      Future<AcceptedDeposit> first =
++          pool.submit(
++              () ->
++                  repository.recordOnce(
++                      key,
++                      () -> {
++                        entered.countDown();
++                        await(release);
++                        return result("10");
++                      }));
++      await(entered);
++      Future<AcceptedDeposit> second =
++          pool.submit(
++              () ->
++                  repository.recordOnce(
++                      key,
++                      () -> {
++                        secondRuns.incrementAndGet();
++                        return result("20");
++                      }));
++
++      assertThatThrownBy(() -> second.get(200, TimeUnit.MILLISECONDS))
++          .isInstanceOf(TimeoutException.class);
++      release.countDown();
++
++      assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(result("10"));
++      assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(result("10"));
++      assertThat(secondRuns).hasValue(0);
++    } finally {
++      release.countDown();
++      pool.shutdownNow();
++    }
++  }
++
++  private static void await(CountDownLatch latch) {
++    try {
++      assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
++    } catch (InterruptedException e) {
++      Thread.currentThread().interrupt();
++      throw new IllegalStateException(e);
++    }
++  }
++}
