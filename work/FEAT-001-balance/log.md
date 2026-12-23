@@ -30,3 +30,5 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-21T13:10:52.215Z · review: code-reviewer returned APPROVE · 0 blocker, 0 major, 8 minor (filter not in design, probes caveat; loose assertions; FEAT-002 amount pre-validation; business-rules.md status)
 - 2026-12-21T13:10:52.216Z · review → g5 · agents_done (agent) · code-reviewer + security-reviewer
 - 2026-12-21T13:10:54.008Z · g5 → pr_open · gate_pass (gate) · G5 passed
+- 2026-12-23T03:21:31.848Z · pr_open → g6_human · pr_opened (human) · https://github.com/SarmistaBarik/banking-app/pull/6 · PR #6 was opened by the human on GitHub; recording it approved by the human on 2026-12-23: 'Approve all'
+- 2026-12-23T03:23:20.820Z · g6_human → done · merged (human) · GitHub API: PR #6 merged_at 2026-12-21T13:45:26Z; merge commit a4bd9ee in origin/master. Recording it approved by the human on 2026-12-23: 'Approve all'

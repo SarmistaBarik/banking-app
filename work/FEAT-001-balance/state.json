@@ -4,8 +4,8 @@
   "slug": "balance",
   "title": "Check balance",
   "mode": "normal",
-  "stage": "pr_open",
-  "status": "waiting_human",
+  "stage": "done",
+  "status": "done",
   "loop": 0,
   "active_loop": null,
   "loops": {
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "FEAT-001 balance",
   "created": "2026-12-21T12:31:55.885Z",
-  "updated": "2026-12-21T13:10:54.010Z",
-  "stage_entered": "2026-12-21T13:10:54.008Z",
+  "updated": "2026-12-23T03:23:20.821Z",
+  "stage_entered": "2026-12-23T03:23:20.820Z",
   "runs": [
     {
       "stage": "requirements",
@@ -201,15 +201,21 @@
     },
     "G6": {
       "kind": "human",
-      "result": "pending",
+      "result": "pass",
       "checks": [],
-      "approval": null
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-23T03:23:20.820Z",
+        "by": "human",
+        "evidence": "GitHub API: PR #6 merged_at 2026-12-21T13:45:26Z; merge commit a4bd9ee in origin/master. Recording it approved by the human on 2026-12-23: 'Approve all'",
+        "artifacts": {}
+      }
     }
   },
   "pr": {
-    "url": null,
-    "number": null,
-    "state": null
+    "url": "https://github.com/SarmistaBarik/banking-app/pull/6",
+    "number": 6,
+    "state": "merged"
   },
   "escalations": [],
   "history": [
@@ -372,6 +378,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G5 passed"
+    },
+    {
+      "at": "2026-12-23T03:21:31.847Z",
+      "from": "pr_open",
+      "to": "g6_human",
+      "event": "pr_opened",
+      "actor": "human",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/6 · PR #6 was opened by the human on GitHub; recording it approved by the human on 2026-12-23: 'Approve all'"
+    },
+    {
+      "at": "2026-12-23T03:23:20.820Z",
+      "from": "g6_human",
+      "to": "done",
+      "event": "merged",
+      "actor": "human",
+      "detail": "GitHub API: PR #6 merged_at 2026-12-21T13:45:26Z; merge commit a4bd9ee in origin/master. Recording it approved by the human on 2026-12-23: 'Approve all'"
     }
   ]
 }
