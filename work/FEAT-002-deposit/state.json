@@ -4,7 +4,7 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "g1_pr",
+  "stage": "design",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:16:22.809Z",
-  "stage_entered": "2026-12-23T05:16:22.806Z",
+  "updated": "2026-12-23T05:23:36.406Z",
+  "stage_entered": "2026-12-23T05:23:36.404Z",
   "runs": [
     {
       "stage": "requirements",
@@ -38,7 +38,7 @@
   "gates": {
     "G1": {
       "kind": "human",
-      "result": "pending",
+      "result": "pass",
       "checks": [
         {
           "at": "2026-12-23T05:16:22.802Z",
@@ -47,7 +47,15 @@
           "output": "G1 story pre-check (work/FEAT-002-deposit/story.md)\n  [PASS] 34 acceptance criteria\n  [PASS] 17 business rules\n  [PASS] no template placeholders left\n  [PASS] no unanswered open questions\nGATE G1: PASS"
         }
       ],
-      "approval": null
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-23T05:23:36.404Z",
+        "by": "human",
+        "evidence": "PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged",
+        "artifacts": {
+          "work/FEAT-002-deposit/story.md": "07ee92ee3ef3400ae633006fa0edd8bc10365d1f2f847526e6cff129948469cf"
+        }
+      }
     },
     "G2": {
       "kind": "human",
@@ -85,7 +93,15 @@
     "number": null,
     "state": null
   },
-  "prs": [],
+  "prs": [
+    {
+      "gate": "G1",
+      "url": "https://github.com/SarmistaBarik/banking-app/pull/9",
+      "number": 9,
+      "head": "aaa6881f2bf15cbd997539c81cfd3f9be3f3abcf",
+      "merge_commit": "2f2a1df1b3501d37d143c4e3dfa9c2bbe0ae0d71"
+    }
+  ],
   "issues": [
     8
   ],
@@ -115,6 +131,22 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G1 passed"
+    },
+    {
+      "at": "2026-12-23T05:16:49.693Z",
+      "from": "g1_pr",
+      "to": "g1_human",
+      "event": "pr_opened",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/9 at aaa6881"
+    },
+    {
+      "at": "2026-12-23T05:23:36.404Z",
+      "from": "g1_human",
+      "to": "design",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G1: PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged"
     }
   ]
 }
