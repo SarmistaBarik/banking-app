@@ -4,7 +4,7 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "g1_pr",
+  "stage": "g2_pr",
   "status": "active",
   "loop": 0,
   "active_loop": null,
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T05:16:22.809Z",
-  "stage_entered": "2026-12-23T05:16:22.806Z",
+  "updated": "2026-12-23T05:28:08.928Z",
+  "stage_entered": "2026-12-23T05:28:08.926Z",
   "runs": [
     {
       "stage": "requirements",
@@ -33,12 +33,21 @@
       "guard_blocks": 0,
       "summary": "Deposit story: 34 ACs; BR-18..23 added, BR-9 clarified; Q10-Q17 answered by the human over two question rounds; issue 8",
       "brief": "work/FEAT-002-deposit/briefs/03-requirements-product-owner.md"
+    },
+    {
+      "stage": "design",
+      "agent": "principal-engineer",
+      "status": "DONE",
+      "at": "2026-12-23T05:27:47.046Z",
+      "guard_blocks": 0,
+      "summary": "POST /accounts/{id}/deposits with Idempotency-Key header; ADR-0013 Proposed; no new deps; 3 notes for the human at G2",
+      "brief": "work/FEAT-002-deposit/briefs/04-design-principal-engineer.md"
     }
   ],
   "gates": {
     "G1": {
       "kind": "human",
-      "result": "pending",
+      "result": "pass",
       "checks": [
         {
           "at": "2026-12-23T05:16:22.802Z",
@@ -47,12 +56,27 @@
           "output": "G1 story pre-check (work/FEAT-002-deposit/story.md)\n  [PASS] 34 acceptance criteria\n  [PASS] 17 business rules\n  [PASS] no template placeholders left\n  [PASS] no unanswered open questions\nGATE G1: PASS"
         }
       ],
-      "approval": null
+      "approval": {
+        "decision": "approved",
+        "at": "2026-12-23T05:23:36.404Z",
+        "by": "human",
+        "evidence": "PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged",
+        "artifacts": {
+          "work/FEAT-002-deposit/story.md": "07ee92ee3ef3400ae633006fa0edd8bc10365d1f2f847526e6cff129948469cf"
+        }
+      }
     },
     "G2": {
       "kind": "human",
       "result": "pending",
-      "checks": [],
+      "checks": [
+        {
+          "at": "2026-12-23T05:28:08.924Z",
+          "script": "g2-design.sh",
+          "exit": 0,
+          "output": "G2 design pre-check (work/FEAT-002-deposit/design.md)\n  [PASS] all required sections present\n  [PASS] every required section has content\n  [PASS] no template placeholders left\n  [PASS] no TBD/TODO markers\n  [PASS] 9 task(s) in the breakdown\n  [PASS] new dependencies stated\n  [PASS] new ADRs stated\n  [PASS] design names this feature's story (FEAT-002-deposit)\nGATE G2: PASS"
+        }
+      ],
       "approval": null
     },
     "G3": {
@@ -85,7 +109,15 @@
     "number": null,
     "state": null
   },
-  "prs": [],
+  "prs": [
+    {
+      "gate": "G1",
+      "url": "https://github.com/SarmistaBarik/banking-app/pull/9",
+      "number": 9,
+      "head": "aaa6881f2bf15cbd997539c81cfd3f9be3f3abcf",
+      "merge_commit": "2f2a1df1b3501d37d143c4e3dfa9c2bbe0ae0d71"
+    }
+  ],
   "issues": [
     8
   ],
@@ -115,6 +147,38 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G1 passed"
+    },
+    {
+      "at": "2026-12-23T05:16:49.693Z",
+      "from": "g1_pr",
+      "to": "g1_human",
+      "event": "pr_opened",
+      "actor": "orchestrator",
+      "detail": "https://github.com/SarmistaBarik/banking-app/pull/9 at aaa6881"
+    },
+    {
+      "at": "2026-12-23T05:23:36.404Z",
+      "from": "g1_human",
+      "to": "design",
+      "event": "approved",
+      "actor": "human",
+      "detail": "G1: PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged"
+    },
+    {
+      "at": "2026-12-23T05:27:47.048Z",
+      "from": "design",
+      "to": "g2_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "principal-engineer"
+    },
+    {
+      "at": "2026-12-23T05:28:08.926Z",
+      "from": "g2_check",
+      "to": "g2_pr",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G2 passed"
     }
   ]
 }

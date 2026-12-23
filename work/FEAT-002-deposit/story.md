@@ -1,7 +1,7 @@
 # FEAT-002: Deposit
 
 - **Author:** Business Analyst agent (product-owner)
-- **Status:** Awaiting approval (G1)
+- **Status:** Approved (G1, 2026-12-23, by the human)
 - **Issue:** #8
 - **Date:** 2026-12-23
 

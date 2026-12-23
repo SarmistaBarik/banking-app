@@ -87,3 +87,7 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-23 | FEAT-002 | Orchestrator | created: none → requirements | normal: I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java. |
 | 2026-12-23 | FEAT-002 | Agent | agents_done: requirements → g1_check | product-owner |
 | 2026-12-23 | FEAT-002 | Gate | gate_pass: g1_check → g1_pr | G1 passed |
+| 2026-12-23 | FEAT-002 | Orchestrator | pr_opened: g1_pr → g1_human | https://github.com/SarmistaBarik/banking-app/pull/9 at aaa6881 |
+| 2026-12-23 | FEAT-002 | **Human** | approved: g1_human → design | G1: PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged |
+| 2026-12-23 | FEAT-002 | Agent | agents_done: design → g2_check | principal-engineer |
+| 2026-12-23 | FEAT-002 | Gate | gate_pass: g2_check → g2_pr | G2 passed |

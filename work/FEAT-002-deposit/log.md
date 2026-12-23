@@ -7,3 +7,8 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T05:16:20.721Z · requirements → g1_check · agents_done (agent) · product-owner
 - 2026-12-23T05:16:21.195Z · GitHub Issue #8 linked
 - 2026-12-23T05:16:22.807Z · g1_check → g1_pr · gate_pass (gate) · G1 passed
+- 2026-12-23T05:16:49.693Z · g1_pr → g1_human · pr_opened (orchestrator) · https://github.com/SarmistaBarik/banking-app/pull/9 at aaa6881
+- 2026-12-23T05:23:36.404Z · g1_human → design · approved (human) · G1: PR https://github.com/SarmistaBarik/banking-app/pull/9 merged as 2f2a1df (verified in origin/master) · Merged
+- 2026-12-23T05:27:47.047Z · design: principal-engineer returned DONE · POST /accounts/{id}/deposits with Idempotency-Key header; ADR-0013 Proposed; no new deps; 3 notes for the human at G2
+- 2026-12-23T05:27:47.048Z · design → g2_check · agents_done (agent) · principal-engineer
+- 2026-12-23T05:28:08.927Z · g2_check → g2_pr · gate_pass (gate) · G2 passed
