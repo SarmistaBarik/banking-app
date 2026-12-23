@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "feature": "FEAT-002",
+  "slug": "deposit",
+  "title": "Deposit",
+  "mode": "normal",
+  "stage": "g1_pr",
+  "status": "active",
+  "loop": 0,
+  "active_loop": null,
+  "loops": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "loop_grants": {
+    "G3": 0,
+    "G4": 0,
+    "G5": 0
+  },
+  "branch": "feature/FEAT-002-deposit",
+  "base": "master",
+  "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
+  "created": "2026-12-23T04:53:48.015Z",
+  "updated": "2026-12-23T05:16:22.809Z",
+  "stage_entered": "2026-12-23T05:16:22.806Z",
+  "runs": [
+    {
+      "stage": "requirements",
+      "agent": "product-owner",
+      "status": "DONE",
+      "at": "2026-12-23T05:16:20.720Z",
+      "guard_blocks": 0,
+      "summary": "Deposit story: 34 ACs; BR-18..23 added, BR-9 clarified; Q10-Q17 answered by the human over two question rounds; issue 8",
+      "brief": "work/FEAT-002-deposit/briefs/03-requirements-product-owner.md"
+    }
+  ],
+  "gates": {
+    "G1": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [
+        {
+          "at": "2026-12-23T05:16:22.802Z",
+          "script": "g1-story.sh",
+          "exit": 0,
+          "output": "G1 story pre-check (work/FEAT-002-deposit/story.md)\n  [PASS] 34 acceptance criteria\n  [PASS] 17 business rules\n  [PASS] no template placeholders left\n  [PASS] no unanswered open questions\nGATE G1: PASS"
+        }
+      ],
+      "approval": null
+    },
+    "G2": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G3": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G4": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G5": {
+      "kind": "auto",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    },
+    "G6": {
+      "kind": "human",
+      "result": "pending",
+      "checks": [],
+      "approval": null
+    }
+  },
+  "pr": {
+    "url": null,
+    "number": null,
+    "state": null
+  },
+  "prs": [],
+  "issues": [
+    8
+  ],
+  "feedback": null,
+  "escalations": [],
+  "history": [
+    {
+      "at": "2026-12-23T04:53:48.027Z",
+      "from": "none",
+      "to": "requirements",
+      "event": "created",
+      "actor": "orchestrator",
+      "detail": "normal: I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java."
+    },
+    {
+      "at": "2026-12-23T05:16:20.721Z",
+      "from": "requirements",
+      "to": "g1_check",
+      "event": "agents_done",
+      "actor": "agent",
+      "detail": "product-owner"
+    },
+    {
+      "at": "2026-12-23T05:16:22.807Z",
+      "from": "g1_check",
+      "to": "g1_pr",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G1 passed"
+    }
+  ]
+}

@@ -84,3 +84,6 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-21 | FEAT-001 | Gate | gate_pass: g5 → pr_open | G5 passed |
 | 2026-12-23 | FEAT-001 | **Human** | pr_opened: pr_open → g6_human | https://github.com/SarmistaBarik/banking-app/pull/6 · PR #6 was opened by the human on GitHub; recording it approved by the human on 2026-12-23: 'Approve all' |
 | 2026-12-23 | FEAT-001 | **Human** | merged: g6_human → done | GitHub API: PR #6 merged_at 2026-12-21T13:45:26Z; merge commit a4bd9ee in origin/master. Recording it approved by the human on 2026-12-23: 'Approve all' |
+| 2026-12-23 | FEAT-002 | Orchestrator | created: none → requirements | normal: I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java. |
+| 2026-12-23 | FEAT-002 | Agent | agents_done: requirements → g1_check | product-owner |
+| 2026-12-23 | FEAT-002 | Gate | gate_pass: g1_check → g1_pr | G1 passed |
