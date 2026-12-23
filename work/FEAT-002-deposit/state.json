@@ -4,7 +4,7 @@
   "slug": "deposit",
   "title": "Deposit",
   "mode": "normal",
-  "stage": "g4",
+  "stage": "pr_open",
   "status": "active",
   "loop": 1,
   "active_loop": "G5",
@@ -22,8 +22,8 @@
   "base": "master",
   "request": "I want a Deposit REST API as one of the REST APIs in a Spring Boot microservice architecture. Language Java.",
   "created": "2026-12-23T04:53:48.015Z",
-  "updated": "2026-12-23T06:18:15.139Z",
-  "stage_entered": "2026-12-23T06:18:15.138Z",
+  "updated": "2026-12-23T06:19:14.515Z",
+  "stage_entered": "2026-12-23T06:19:14.513Z",
   "runs": [
     {
       "stage": "requirements",
@@ -170,6 +170,12 @@
           "script": "g4-tests.sh",
           "exit": 0,
           "output": "G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 307 test case(s) executed\n  [PASS] 161 acceptance test case(s) executed\n  [PASS] line coverage 98.9% >= 80%\n  [PASS] all 34 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
+        },
+        {
+          "at": "2026-12-23T06:19:14.511Z",
+          "script": "g4-tests.sh",
+          "exit": 0,
+          "output": "G4 acceptance gate (work/FEAT-002-deposit, project /d/sarmista/banking-app)\n  [PASS] mvn verify succeeded\n  [PASS] 314 test case(s) executed\n  [PASS] 161 acceptance test case(s) executed\n  [PASS] line coverage 98.9% >= 80%\n  [PASS] all 34 ACs traced to acceptance tests\n  [PASS] QA report result PASS\nGATE G4: PASS"
         }
       ],
       "approval": null
@@ -388,6 +394,14 @@
       "event": "gate_pass",
       "actor": "gate",
       "detail": "G3 passed"
+    },
+    {
+      "at": "2026-12-23T06:19:14.513Z",
+      "from": "g4",
+      "to": "pr_open",
+      "event": "gate_pass",
+      "actor": "gate",
+      "detail": "G4 passed"
     }
   ]
 }

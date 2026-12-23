@@ -104,3 +104,4 @@ Per-feature detail lives in `work/FEAT-xxx/log.md`. From Phase 3, `SubagentStop`
 | 2026-12-23 | FEAT-002 | Gate | gate_fail: g5 → implementation | G5 fix loop 1/3: see work/FEAT-002-deposit/gates/G5-1.txt |
 | 2026-12-23 | FEAT-002 | Agent | agents_done: implementation → g3 | software-engineer |
 | 2026-12-23 | FEAT-002 | Gate | gate_pass: g3 → g4 | G3 passed |
+| 2026-12-23 | FEAT-002 | Gate | gate_pass: g4 → pr_open | G4 passed |

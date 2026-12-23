@@ -31,3 +31,4 @@ Append-only. Written by `scripts/workflow/state.sh`; one line per transition.
 - 2026-12-23T06:17:32.136Z · implementation: software-engineer returned DONE · 1 guard block(s) · S-13, S-14, R-1 fixed: trailing content and duplicate properties give 400; 314 tests green
 - 2026-12-23T06:17:32.137Z · implementation → g3 · agents_done (agent) · software-engineer
 - 2026-12-23T06:18:15.138Z · g3 → g4 · gate_pass (gate) · G3 passed
+- 2026-12-23T06:19:14.513Z · g4 → pr_open · gate_pass (gate) · G4 passed
